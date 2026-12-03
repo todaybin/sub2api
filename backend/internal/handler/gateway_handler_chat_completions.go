@@ -172,6 +172,13 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	defer inflightRelease()
+	creditWriter := captureChatResponseCredit(c)
+	if creditWriter != nil {
+		defer func() {
+			c.Writer = creditWriter.ResponseWriter
+			creditWriter.finish(c.Request.Context(), false)
+		}()
+	}
 
 	// Parse request for session hash
 	// body 已在本函数开头用 gjson.ValidBytes 校验过，之后只经过 sjson 改写
@@ -346,6 +353,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			stampForwardRequestedReasoningEffort(result, service.RequestedReasoningEffortFromContext(c.Request.Context()))
 			channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel)
 			h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
+				defer creditWriter.billingFinished()
 				if err := h.gatewayService.RecordUsage(ctx, &service.RecordUsageInput{
 					Result:             result,
 					QuotaPlatform:      quotaPlatform,
@@ -410,6 +418,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 		// 6. Record usage
 		submitForwardUsage(result)
+		creditWriter.finish(c.Request.Context(), true)
 		return
 	}
 }

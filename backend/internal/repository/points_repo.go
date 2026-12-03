@@ -385,7 +385,7 @@ func preparePointsSettlementOn(ctx context.Context, db pointsSettlementSQL, cmd 
 	return nil
 }
 
-func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
+func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
 	var userID, keyID, groupID int64
 	var amount, rate float64
 	var state string
@@ -402,7 +402,9 @@ func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillin
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO points_ledger(user_id,operation_id,kind,amount,balance_after,cost_usd,points_per_usd,request_id,api_key_id) VALUES($1,$2,'usage',$3,$4,$5,$6,$7,$8)`, userID, cmd.PointsReservationID, -points, balance, cmd.PointsCostUSD, rate, cmd.RequestID, keyID)
+	var settledPoints float64
+	err = tx.QueryRowContext(ctx, `INSERT INTO points_ledger(user_id,operation_id,kind,amount,balance_after,cost_usd,points_per_usd,request_id,api_key_id) VALUES($1,$2,'usage',$3,$4,$5,$6,$7,$8) RETURNING -amount`, userID, cmd.PointsReservationID, -points, balance, cmd.PointsCostUSD, rate, cmd.RequestID, keyID).Scan(&settledPoints)
+	result.PointsCost = &settledPoints
 	if err != nil {
 		return err
 	}

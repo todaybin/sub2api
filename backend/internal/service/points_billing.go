@@ -88,6 +88,9 @@ type PointsPayment struct {
 	stop                      chan struct{}
 	once                      sync.Once
 	handlerOnce               sync.Once
+	creditDone                chan struct{}
+	creditOnce                sync.Once
+	credit                    *float64
 }
 
 func PointsPaymentFromContext(ctx context.Context) *PointsPayment {
@@ -120,6 +123,7 @@ func (p *PointsPayment) done() {
 	if p.refs.Add(-1) != 0 {
 		return
 	}
+	p.reportCredit(nil)
 	p.once.Do(func() { close(p.stop) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -127,6 +131,30 @@ func (p *PointsPayment) done() {
 		logger.LegacyPrintf("service.points_billing", "Release reservation %s failed: %v", p.ID, err)
 	}
 }
+func (p *PointsPayment) reportCredit(credit *float64) {
+	if p.creditDone != nil {
+		p.creditOnce.Do(func() { p.credit = credit; close(p.creditDone) })
+	}
+}
+
+// CompleteResponseCredit 唤醒等待响应的请求。已发布的结算金额优先。
+func (p *PointsPayment) CompleteResponseCredit() {
+	p.reportCredit(nil)
+}
+
+// ResponseCredit 等待当前请求的积分钱包结算结果。
+func (p *PointsPayment) ResponseCredit(ctx context.Context) *float64 {
+	if p == nil || p.creditDone == nil {
+		return nil
+	}
+	select {
+	case <-p.creditDone:
+		return p.credit
+	case <-ctx.Done():
+		return nil
+	}
+}
+
 func (p *PointsPayment) HandlerDone() { p.handlerOnce.Do(p.done) }
 
 // StopRenewal 在结算证据已保存但事务不可用时停止续租，保留预扣供恢复器核查。
@@ -172,7 +200,7 @@ func (s *BillingCacheService) ReservePointsPayment(ctx context.Context, key *API
 	if err != nil {
 		return ctx, func() {}, false, err
 	}
-	p := &PointsPayment{ID: id, Rate: rate, UserID: key.User.ID, APIKeyID: key.ID, GroupID: key.Group.ID, repo: repo, stop: make(chan struct{})}
+	p := &PointsPayment{ID: id, Rate: rate, UserID: key.User.ID, APIKeyID: key.ID, GroupID: key.Group.ID, repo: repo, stop: make(chan struct{}), creditDone: make(chan struct{})}
 	p.refs.Store(1)
 	go func() {
 		ticker := time.NewTicker(time.Minute)

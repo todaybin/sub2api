@@ -43,7 +43,9 @@ func TestPointsSettlement_OverdraftAndDollarQuotasShareOneTransaction(t *testing
 			mock.ExpectQuery("SELECT request_fingerprint.*FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
 			mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state"}).AddRow(7, 8, 9, 100, 100, "pending"))
 			mock.ExpectQuery("UPDATE users SET points_balance").WithArgs(100.0, 100.0, int64(7)).WillReturnRows(sqlmock.NewRows([]string{"points_balance"}).AddRow(-70))
-			mock.ExpectExec("INSERT INTO points_ledger").WithArgs(int64(7), "payment", -100.0, -70.0, 1.0, 100.0, "request", int64(8)).WillReturnResult(sqlmock.NewResult(1, 1))
+			mock.ExpectQuery("INSERT INTO points_ledger.*RETURNING -amount").
+				WithArgs(int64(7), "payment", -100.0, -70.0, 1.0, 100.0, "request", int64(8)).
+				WillReturnRows(sqlmock.NewRows([]string{"points_cost"}).AddRow(100))
 			mock.ExpectExec("UPDATE points_reservations SET state='settled'").WithArgs("payment").WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectExec("INSERT INTO auth_cache_invalidation_outbox").WithArgs(int64(8)).WillReturnResult(sqlmock.NewResult(1, 1))
 			quota := mock.ExpectQuery("UPDATE api_keys.*SET quota_used").WithArgs(1.0, int64(8), service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted)
@@ -58,9 +60,12 @@ func TestPointsSettlement_OverdraftAndDollarQuotasShareOneTransaction(t *testing
 			result, err := billing.Apply(context.Background(), cmd)
 			if failQuota {
 				require.Error(t, err)
+				require.Nil(t, result)
 			} else {
 				require.NoError(t, err)
 				require.True(t, result.Applied)
+				require.NotNil(t, result.PointsCost)
+				require.Equal(t, 100.0, *result.PointsCost)
 			}
 			require.NoError(t, mock.ExpectationsWereMet())
 		})

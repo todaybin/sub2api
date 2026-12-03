@@ -178,6 +178,7 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
+	PointsCost           *float64 // 已提交的积分账本金额。
 	Applied              bool
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)

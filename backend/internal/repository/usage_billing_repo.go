@@ -62,7 +62,14 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 			}
 			tx = nil
 		}
-		return &service.UsageBillingApplyResult{Applied: false}, nil
+		result := &service.UsageBillingApplyResult{}
+		if cmd.PointsReservationID != "" {
+			var points float64
+			if err := r.db.QueryRowContext(ctx, "SELECT -amount FROM points_ledger WHERE kind = 'usage' AND request_id = $1 AND api_key_id = $2 AND user_id = $3", cmd.RequestID, cmd.APIKeyID, cmd.UserID).Scan(&points); err == nil {
+				result.PointsCost = &points
+			}
+		}
+		return result, nil
 	}
 
 	result := &service.UsageBillingApplyResult{Applied: true}
@@ -188,7 +195,7 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
 	if cmd.PointsReservationID != "" {
-		if err := settleUsagePoints(ctx, tx, cmd); err != nil {
+		if err := settleUsagePoints(ctx, tx, cmd, result); err != nil {
 			return err
 		}
 	}

@@ -401,6 +401,10 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, err
 	}
 
+	if p.PointsPayment != nil && result != nil {
+		p.PointsPayment.reportCredit(result.PointsCost)
+	}
+
 	if result == nil || !result.Applied {
 		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
 		return false, nil
