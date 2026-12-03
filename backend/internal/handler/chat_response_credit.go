@@ -148,7 +148,7 @@ func (w *chatResponseCreditWriter) finish(ctx context.Context, billed bool) {
 	}
 	stream := !w.json
 	if err := w.writeTail(credit); err == nil && stream {
-		w.ResponseWriter.Flush()
+		w.Flush()
 	}
 }
 
