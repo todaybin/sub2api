@@ -70,7 +70,11 @@ func (h *OpenAIGatewayHandler) SpeechCatalog(c *gin.Context) {
 }
 func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 	key, ok := middleware.GetAPIKeyFromContext(c)
-	if !ok || key.Group == nil || !key.Group.AllowPointsBilling {
+	if !ok || !h.speechKeyAllowed(c, key) {
+		speechError(c, 403, "SPEECH_POINTS_REQUIRED")
+		return
+	}
+	if key.RoutingMode != "smart" && (key.Group == nil || !key.Group.AllowPointsBilling) {
 		speechError(c, 403, "SPEECH_POINTS_REQUIRED")
 		return
 	}
@@ -99,6 +103,11 @@ func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 		speechError(c, 403, "SPEECH_MODEL_FORBIDDEN")
 		return
 	}
+	group := service.SpeechBillingGroup(key, *chosen, 0)
+	if group == nil {
+		speechError(c, 403, "SPEECH_MODEL_FORBIDDEN")
+		return
+	}
 	if !chosen.AcceptsLanguage(in.Language) {
 		speechError(c, 400, "SPEECH_LANGUAGE_INVALID")
 		return
@@ -119,7 +128,7 @@ func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 	}
 	ticket := base64.RawURLEncoding.EncodeToString(token)
 	hash := sha256.Sum256([]byte(ticket))
-	session := &service.SpeechSessionRecord{ID: uuid.NewString(), APIKeyID: key.ID, UserID: key.User.ID, GroupID: key.Group.ID, RequestID: in.RequestID, Language: in.Language, TicketHash: hex.EncodeToString(hash[:]), Model: *chosen, ExpiresAt: time.Now().Add(time.Minute)}
+	session := &service.SpeechSessionRecord{ID: uuid.NewString(), APIKeyID: key.ID, UserID: key.User.ID, GroupID: group.ID, RequestID: in.RequestID, Language: in.Language, TicketHash: hex.EncodeToString(hash[:]), Model: *chosen, ExpiresAt: time.Now().Add(time.Minute)}
 	if err = store.CreateSpeechSession(c.Request.Context(), session); err != nil {
 		speechError(c, 409, "SPEECH_SESSION_CONFLICT")
 		return
@@ -201,12 +210,8 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 		speechError(c, 403, "SPEECH_TICKET_INVALID")
 		return
 	}
-	key, err := h.apiKeyService.GetByID(c.Request.Context(), session.APIKeyID)
-	if err != nil || key == nil || key.Status != "active" || key.User == nil || key.User.Status != "active" || key.Group == nil || key.User.ID != session.UserID || key.Group.ID != session.GroupID || !key.Group.AllowPointsBilling || !session.Model.Allows(key.Group.ID) {
-		speechError(c, 403, "SPEECH_FORBIDDEN")
-		return
-	}
-	if !h.speechKeyAllowed(c, key) {
+	key, err := h.speechSessionKey(c.Request.Context(), c, session)
+	if err != nil {
 		speechError(c, 403, "SPEECH_FORBIDDEN")
 		return
 	}
@@ -293,9 +298,9 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 			return err
 		}
 		window++
-		fresh, e := h.apiKeyService.GetByID(ctx, key.ID)
-		if e != nil || !h.speechKeyAllowed(c, fresh) || fresh.Status != "active" || fresh.User == nil || fresh.User.Status != "active" || fresh.Group == nil || fresh.Group.ID != session.GroupID || !fresh.Group.AllowPointsBilling {
-			return fmt.Errorf("SPEECH_FORBIDDEN")
+		fresh, e := h.speechSessionKey(ctx, c, session)
+		if e != nil {
+			return e
 		}
 		available, e := h.gatewayService.SpeechModels(ctx, fresh)
 		if e != nil {
@@ -303,7 +308,7 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 		}
 		allowed := false
 		for _, m := range available {
-			if m.ID == session.Model.ID {
+			if m.ID == session.Model.ID && service.SpeechBillingGroup(fresh, m, session.GroupID) != nil {
 				allowed = true
 			}
 		}
@@ -318,7 +323,7 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 			}
 		}
 		if cost > 0 {
-			paymentCtx, done, selected, e := h.billingCacheService.ReservePointsPayment(ctx, key, cost)
+			paymentCtx, done, selected, e := h.billingCacheService.ReservePointsPayment(ctx, fresh, cost)
 			if e != nil {
 				return e
 			}
@@ -408,4 +413,21 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 		}
 		_ = emit(gin.H{"type": "usage", "state": "estimated", "quantity": meter.Quantity, "unit": "seconds", "priceVersion": session.Model.Version})
 	}
+}
+
+func (h *OpenAIGatewayHandler) speechSessionKey(ctx context.Context, c *gin.Context, session *service.SpeechSessionRecord) (*service.APIKey, error) {
+	key, err := h.apiKeyService.GetByID(ctx, session.APIKeyID)
+	if err != nil || !h.speechKeyAllowed(c, key) || key.User.ID != session.UserID {
+		return nil, fmt.Errorf("SPEECH_FORBIDDEN")
+	}
+	selected := *key
+	if err := h.apiKeyService.PrepareSmartAPIKey(ctx, &selected); err != nil {
+		return nil, fmt.Errorf("SPEECH_FORBIDDEN")
+	}
+	group := service.SpeechBillingGroup(&selected, session.Model, session.GroupID)
+	if group == nil {
+		return nil, fmt.Errorf("SPEECH_FORBIDDEN")
+	}
+	selected.Group, selected.GroupID = group, &group.ID
+	return &selected, nil
 }

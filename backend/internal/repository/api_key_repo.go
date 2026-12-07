@@ -43,7 +43,21 @@ func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
 }
 
 func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) error {
-	builder := r.client.APIKey.Create().
+	client := clientFromContext(ctx, r.client)
+	if key.ManagedIntegrationAppID != "" && dbent.TxFromContext(ctx) == nil && client == r.client {
+		tx, err := client.Tx(ctx)
+		if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
+			return err
+		}
+		if tx != nil {
+			defer func() { _ = tx.Rollback() }()
+			if err := r.Create(dbent.NewTxContext(ctx, tx), key); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+	}
+	builder := client.APIKey.Create().
 		SetUserID(key.UserID).
 		SetKey(key.Key).
 		SetName(key.Name).
@@ -73,12 +87,18 @@ func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) erro
 
 	created, err := builder.Save(ctx)
 	if err == nil {
+		if key.ManagedIntegrationAppID != "" {
+			if _, err := client.ExecContext(ctx, "UPDATE api_keys SET managed_integration_app_id = $1 WHERE id = $2", key.ManagedIntegrationAppID, created.ID); err != nil {
+				return fmt.Errorf("保存 API 密钥创建来源: %w", err)
+			}
+		}
 		key.ID = created.ID
 		key.RoutingMode = created.RoutingMode
 		key.RoutingStrategy = created.RoutingStrategy
 		key.LastUsedAt = created.LastUsedAt
 		key.CreatedAt = created.CreatedAt
 		key.UpdatedAt = created.UpdatedAt
+		key.ExpiresAt = created.ExpiresAt
 	}
 	return translatePersistenceError(err, nil, service.ErrAPIKeyExists)
 }
@@ -270,10 +290,18 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 	// 这里选择 Update().Where()，确保只有未软删除记录能被更新。
 	// 同时显式设置 updated_at，避免二次查询带来的并发可见性问题。
 	client := clientFromContext(ctx, r.client)
-	now := time.Now()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	builder := client.APIKey.Update().
 		Where(apikey.IDEQ(key.ID), apikey.DeletedAtIsNil()).
 		SetUpdatedAt(now)
+	if expected := fields.ExpectedSettings; expected != nil {
+		builder.Where(apikey.UserIDEQ(key.UserID), apikey.NameEQ(expected.Name))
+		if expected.ExpiresAt == nil {
+			builder.Where(apikey.ExpiresAtIsNil())
+		} else {
+			builder.Where(apikey.ExpiresAtEQ(*expected.ExpiresAt))
+		}
+	}
 	if fields.Name {
 		builder.SetName(key.Name)
 	}
@@ -356,6 +384,9 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 		return err
 	}
 	if affected == 0 {
+		if fields.ExpectedSettings != nil {
+			return service.ErrManagedAPIKeyConflict
+		}
 		// 更新影响行数为 0，说明记录不存在或已被软删除。
 		return service.ErrAPIKeyNotFound
 	}
@@ -455,6 +486,9 @@ func (r *apiKeyRepository) deleteWithTombstone(ctx context.Context, exec *dbent.
 
 func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
 	q := r.activeQuery().Where(apikey.UserIDEQ(userID))
+	if filters.ManagedIntegrationAppID != "" {
+		q.Where(managedAPIKeyOrigin(filters.ManagedIntegrationAppID))
+	}
 
 	if filters.Search != "" {
 		q = q.Where(apikey.Or(

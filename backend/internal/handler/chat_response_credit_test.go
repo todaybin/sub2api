@@ -44,6 +44,42 @@ func TestChatResponseCreditStream(t *testing.T) {
 	require.Equal(t, "data: [DONE]", frames[2])
 }
 
+func TestResponsesResponseCreditPreservesStreamAndReportsSettledAmount(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Header("Content-Type", "text/event-stream")
+	writer := &chatResponseCreditWriter{ResponseWriter: c.Writer, responses: true}
+	body := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
+	terminal := "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"usage\":{\"input_tokens\":12,\"credit\":99}}}\n\n"
+	_, err := writer.WriteString(body + terminal)
+	require.NoError(t, err)
+	writer.Flush()
+	require.Equal(t, body+"event: response.completed\n", recorder.Body.String())
+	settled := 8.19
+	require.NoError(t, writer.writeTail(&settled))
+	last := strings.TrimPrefix(recorder.Body.String(), body+"event: response.completed\ndata: ")
+	require.Equal(t, settled, gjson.Get(last, "response.usage.credit").Float())
+	require.Equal(t, int64(12), gjson.Get(last, "response.usage.input_tokens").Int())
+}
+
+func TestResponsesResponseCreditAcrossWrites(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Header("Content-Type", "text/event-stream")
+	writer := &chatResponseCreditWriter{ResponseWriter: c.Writer, responses: true}
+	terminal := "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":12}}}\n\n"
+	for _, chunk := range []string{terminal[:2], terminal[2:25], terminal[25:]} {
+		n, err := writer.WriteString(chunk)
+		require.NoError(t, err)
+		require.Equal(t, len(chunk), n)
+		writer.Flush()
+		require.Empty(t, recorder.Body.String())
+	}
+	credit := 0.02982
+	require.NoError(t, writer.writeTail(&credit))
+	require.Equal(t, credit, gjson.Get(strings.TrimPrefix(recorder.Body.String(), "data: "), "response.usage.credit").Float())
+}
+
 func TestChatResponseCreditStreamFinishesWithoutSettlement(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)

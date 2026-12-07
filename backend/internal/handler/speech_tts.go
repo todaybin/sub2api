@@ -53,12 +53,8 @@ func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
 		speechError(c, 400, "TTS_VOICE_INVALID")
 		return
 	}
-	key, err := h.apiKeyService.GetByID(c.Request.Context(), session.APIKeyID)
-	if err != nil || key == nil || key.User == nil || key.Group == nil || key.Status != "active" || key.User.Status != "active" || key.User.ID != session.UserID || key.Group.ID != session.GroupID || !session.Model.Allows(key.Group.ID) || !key.Group.AllowPointsBilling {
-		speechError(c, 403, "SPEECH_FORBIDDEN")
-		return
-	}
-	if !h.speechKeyAllowed(c, key) {
+	key, err := h.speechSessionKey(c.Request.Context(), c, session)
+	if err != nil {
 		speechError(c, 403, "SPEECH_FORBIDDEN")
 		return
 	}

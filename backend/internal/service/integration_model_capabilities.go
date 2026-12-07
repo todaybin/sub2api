@@ -4,7 +4,12 @@ import (
 	"context"
 	"math"
 	"regexp"
+	"slices"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
 // ModelNumericParameter 描述已确认的参数支持状态和数值范围；缺省表示未知。
@@ -18,7 +23,7 @@ type ModelNumericParameter struct {
 type ModelReasoningCapabilities struct {
 	Supported     *bool                  `json:"supported,omitempty"`
 	Mode          string                 `json:"mode,omitempty"`
-	Efforts       []string               `json:"efforts,omitempty"`
+	Efforts       []string               `json:"efforts,omitzero"`
 	DefaultEffort string                 `json:"defaultEffort,omitempty"`
 	BudgetTokens  *ModelNumericParameter `json:"budgetTokens,omitempty"`
 }
@@ -50,6 +55,9 @@ type ModelCapabilities struct {
 var integrationEffortPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$`)
 
 func rawModelEfforts(values []string) []string {
+	if values == nil {
+		return nil
+	}
 	out := []string{}
 	seen := map[string]bool{}
 	for _, value := range values {
@@ -73,7 +81,7 @@ func metadataParameters(m UpstreamModelMetadata) ModelParameterCapabilities {
 	}
 	out.Temperature = boundedCapabilityRange(out.Temperature)
 	out.TopP = boundedCapabilityRange(out.TopP)
-	if m.Reasoning != nil || len(m.SupportedReasoningLevels) > 0 {
+	if m.Reasoning != nil || m.SupportedReasoningLevels != nil {
 		out.Reasoning = &ModelReasoningCapabilities{Supported: m.Reasoning, Efforts: rawModelEfforts(m.SupportedReasoningLevels)}
 		if len(out.Reasoning.Efforts) > 0 {
 			out.Reasoning.Mode = "effort"
@@ -84,6 +92,78 @@ func metadataParameters(m UpstreamModelMetadata) ModelParameterCapabilities {
 	}
 	return out
 }
+
+// integrationReasoningFallback 从已匹配路由补齐稳定型号的档位。
+func integrationReasoningFallback(platform, model, endpoint string, codexRoute bool) *ModelReasoningCapabilities {
+	var levels []string
+	defaultEffort := "high"
+	switch platform {
+	case PlatformOpenAI:
+		if endpoint != CompositeRouteEndpointResponses ||
+			(openai.GPT62ModelID(model) == "" && !openai.IsGPT61SolModelSpelling(model) && !openai.IsGPT61TerraModelSpelling(model)) {
+			return nil
+		}
+		descriptor := newConfiguredCodexModelDescriptor(model)
+		for _, level := range descriptor.SupportedReasoningLevels {
+			if codexRoute || level.Effort != "ultra" {
+				levels = append(levels, level.Effort)
+			}
+		}
+		if descriptor.DefaultReasoningLevel != nil {
+			defaultEffort = *descriptor.DefaultReasoningLevel
+		}
+	case PlatformAnthropic:
+		if endpoint == CompositeRouteEndpointMessages {
+			levels = claude.EffortLevelsForModel(model)
+		}
+	case PlatformDeepseek:
+		if !isDeepSeekV4EffortModel(model) {
+			return nil
+		}
+		if endpoint == CompositeRouteEndpointResponses || endpoint == CompositeRouteEndpointChatCompletions {
+			levels = []string{"low", "high", "max"}
+		}
+	case PlatformKimi:
+		switch model {
+		case "kimi-k3", "k3", "k3-256k":
+			if endpoint == CompositeRouteEndpointChatCompletions || endpoint == CompositeRouteEndpointResponses {
+				levels = []string{"low", "high", "max"}
+				defaultEffort = "max"
+			}
+		}
+	case PlatformZhipu:
+		if isGLM53Model(model) {
+			levels = []string{"low", "high", "max"}
+			defaultEffort = "max"
+		}
+	case PlatformGrok:
+		if endpoint == CompositeRouteEndpointMessages {
+			return nil
+		}
+		if canonical := xai.ResolveGrokTextResponsesModelID(model); canonical != "" {
+			model = canonical
+		}
+		if grokSupportsReasoningEffort(model) {
+			for _, level := range configuredCodexGrokReasoningLevels(model) {
+				levels = append(levels, level.Effort)
+			}
+		}
+	}
+	if len(levels) == 0 {
+		return nil
+	}
+	return &ModelReasoningCapabilities{Supported: capabilityBool(true), Mode: "effort", Efforts: levels, DefaultEffort: defaultEffort}
+}
+
+func isDeepSeekV4EffortModel(model string) bool {
+	switch model {
+	case "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-flash", "deepseek-4-pro", "deepseek-4-flash":
+		return true
+	default:
+		return false
+	}
+}
+
 func intersectCapabilityBool(values []*bool) *bool {
 	unknown := false
 	for _, value := range values {
@@ -218,8 +298,14 @@ func IntersectModelParameters(values []ModelParameterCapabilities) ModelParamete
 	out.Temperature = intersectCapabilityRange(temperatures)
 	out.TopP = intersectCapabilityRange(tops)
 	support := intersectCapabilityBool(reasoning)
-	levels := intersectCapabilityStrings(efforts)
-	if support != nil || len(levels) > 0 {
+	var levels []string
+	if allReasoning && slices.ContainsFunc(efforts, func(levels []string) bool { return levels != nil }) {
+		levels = intersectCapabilityStrings(efforts)
+		if levels == nil {
+			levels = []string{}
+		}
+	}
+	if support != nil || levels != nil {
 		out.Reasoning = &ModelReasoningCapabilities{Supported: support}
 		if allReasoning {
 			out.Reasoning.Mode = mode
@@ -328,7 +414,8 @@ func (s *GatewayService) SmartModelCapabilities(ctx context.Context, group *Grou
 				if account.IsOpenAICompatible() && endpoint != CompositeRouteEndpointMessages && !account.SupportsOpenAIEndpointCapability(smartOpenAICapability(SmartRouteRequest{Endpoint: endpoint})) {
 					continue
 				}
-				metadata, ok := account.GetUpstreamModelMetadata(account.GetMappedModel(target))
+				mappedModel := account.GetMappedModel(target)
+				metadata, ok := account.GetUpstreamModelMetadata(mappedModel)
 				p := ModelParameterCapabilities{}
 				snapshot := account.GetUpstreamModelMetadataSnapshot()
 				if ok && snapshot != nil {
@@ -340,6 +427,13 @@ func (s *GatewayService) SmartModelCapabilities(ctx context.Context, group *Grou
 					}
 				} else {
 					observedKnown = false
+				}
+				reasoning := p.Reasoning
+				if reasoning == nil || (reasoning.Supported == nil || *reasoning.Supported) &&
+					(reasoning.Mode == "" || reasoning.Mode == "effort") && reasoning.Efforts == nil && reasoning.BudgetTokens == nil {
+					if fallback := integrationReasoningFallback(platform, mappedModel, endpoint, account.IsOpenAIOAuthLike()); fallback != nil {
+						p.Reasoning = fallback
+					}
 				}
 				p.Supported = capabilityBool(true)
 				params = append(params, p)

@@ -96,23 +96,41 @@ func (s *OpenAIGatewayService) SpeechModels(ctx context.Context, key *APIKey) ([
 		return nil, err
 	}
 	result := []speech.Model{}
-	if key == nil || key.Group == nil || !key.Group.AllowPointsBilling {
-		return result, nil
-	}
 	for _, m := range all {
-		if m.Allows(key.Group.ID) {
+		if SpeechBillingGroup(key, m, 0) != nil {
 			result = append(result, m)
 		}
 	}
 	return result, nil
 }
+
+// SpeechBillingGroup 按 Key 的已授权分组顺序选择语音计费分组，指定分组时只复核该分组。
+func SpeechBillingGroup(key *APIKey, model speech.Model, groupID int64) *Group {
+	if key == nil {
+		return nil
+	}
+	groups := []*Group{key.Group}
+	if key.RoutingMode == "smart" {
+		groups = key.SmartGroups
+	}
+	for _, group := range groups {
+		if group == nil || (groupID != 0 && group.ID != groupID) || !group.IsActive() || !group.AllowPointsBilling ||
+			!model.Allows(group.ID) || (group.ModelAllowlistEnabled() && !group.ModelAllowlist.Allows(model.ID)) {
+			continue
+		}
+		return group
+	}
+	return nil
+}
 func (s *OpenAIGatewayService) SpeechAdapter(ctx context.Context, m speech.Model) (speech.Adapter, speech.Credentials, error) {
 	account, err := s.accountRepo.GetByID(ctx, m.AccountID)
-	if err != nil || account == nil || account.Status != "active" {
+	if err != nil {
 		return nil, speech.Credentials{}, speech.ErrUnavailable
 	}
-	read := func(key string) string { v, _ := account.Credentials[key].(string); return v }
-	creds := speech.Credentials{APIKey: read("api_key"), AppKey: read("app_key"), AccessKeyID: read("access_key_id"), AccessKeySecret: read("access_key_secret"), WorkspaceID: read("workspace_id"), MaxConcurrency: account.Concurrency}
+	creds, err := speechCredentialsFor(account, m)
+	if err != nil {
+		return nil, speech.Credentials{}, speech.ErrUnavailable
+	}
 	switch m.Provider {
 	case "aliyun":
 		return speech.Aliyun{}, creds, nil
@@ -135,6 +153,10 @@ func (s *OpenAIGatewayService) SetSpeechModels(ctx context.Context, m []speech.M
 		return fmt.Errorf("SPEECH_CONFIG_CONFLICT")
 	}
 	seen := map[string]bool{}
+	previous := make(map[string]speech.Model, len(old))
+	for _, model := range old {
+		previous[model.ID] = model
+	}
 	if len(m) > 100 {
 		return fmt.Errorf("SPEECH_CONFIG_INVALID")
 	}
@@ -146,8 +168,19 @@ func (s *OpenAIGatewayService) SetSpeechModels(ctx context.Context, m []speech.M
 			return fmt.Errorf("SPEECH_CONFIG_INVALID")
 		}
 		seen[v.ID] = true
-		if _, e = s.accountRepo.GetByID(ctx, v.AccountID); e != nil {
+		account, err := s.accountRepo.GetByID(ctx, v.AccountID)
+		if err != nil || account == nil {
 			return fmt.Errorf("SPEECH_ACCOUNT_INVALID")
+		}
+		oldModel, exists := previous[v.ID]
+		sameBinding := exists && oldModel.AccountID == v.AccountID && oldModel.Provider == v.Provider && oldModel.Kind == v.Kind
+		if !sameBinding && (account.Platform != speechAccountPlatform(v.Provider, v.Kind) || account.Type != AccountTypeAPIKey) {
+			return fmt.Errorf("SPEECH_ACCOUNT_INVALID")
+		}
+		if !sameBinding || v.Enabled && !oldModel.Enabled {
+			if _, err = speechCredentialsFor(account, v); err != nil {
+				return fmt.Errorf("SPEECH_ACCOUNT_INVALID")
+			}
 		}
 		if s.settingService.defaultSubGroupReader == nil {
 			return fmt.Errorf("SPEECH_GROUP_UNAVAILABLE")

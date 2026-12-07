@@ -315,12 +315,26 @@ func (h *UserHandler) GetUserModels(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	groups, err := h.integrationKeys.GetAvailableGroups(c.Request.Context(), id)
+	ctx := c.Request.Context()
+	key, err := h.integrationUserKey(c, id)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	key, err := h.integrationUserKey(c, id)
+	if resolver, ok := h.integrationKeys.(interface {
+		WorkMeshSmartGroupsForKey(context.Context, *service.APIKey) ([]service.Group, bool, error)
+	}); ok && isIntegrationRequest(c) && key != nil {
+		groups, bound, err := resolver.WorkMeshSmartGroupsForKey(ctx, key)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if bound {
+			h.respondIntegrationModels(c, groups)
+			return
+		}
+	}
+	groups, err := h.integrationKeys.GetAvailableGroups(ctx, id)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

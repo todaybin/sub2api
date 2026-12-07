@@ -16,31 +16,39 @@ import (
 )
 
 const (
-	chatResponseCreditTimeout = 2 * time.Second
-	maxChatUsageTailBytes     = 64 << 10
+	chatResponseCreditTimeout  = 2 * time.Second
+	maxChatUsageTailBytes      = 64 << 10
+	maxResponsesUsageTailBytes = 2 << 20
 )
 
 type chatResponseCreditWriter struct {
 	gin.ResponseWriter
-	payment *service.PointsPayment
-	tail    []byte
-	start   int
-	end     int
-	json    bool
+	payment   *service.PointsPayment
+	tail      []byte
+	partial   []byte
+	skipLine  bool
+	start     int
+	end       int
+	json      bool
+	responses bool
 }
 
 func captureChatResponseCredit(c *gin.Context) *chatResponseCreditWriter {
+	return captureModelResponseCredit(c, false)
+}
+
+func captureModelResponseCredit(c *gin.Context, responses bool) *chatResponseCreditWriter {
 	payment := service.PointsPaymentFromContext(c.Request.Context())
 	if payment == nil {
 		return nil
 	}
-	writer := &chatResponseCreditWriter{ResponseWriter: c.Writer, payment: payment}
+	writer := &chatResponseCreditWriter{ResponseWriter: c.Writer, payment: payment, responses: responses}
 	c.Writer = writer
 	return writer
 }
 
 func (w *chatResponseCreditWriter) Written() bool {
-	return len(w.tail) > 0 || w.ResponseWriter.Written()
+	return len(w.tail)+len(w.partial) > 0 || w.ResponseWriter.Written()
 }
 
 func (w *chatResponseCreditWriter) Unwrap() http.ResponseWriter {
@@ -48,10 +56,10 @@ func (w *chatResponseCreditWriter) Unwrap() http.ResponseWriter {
 }
 
 func (w *chatResponseCreditWriter) Size() int {
-	if len(w.tail) == 0 {
+	if len(w.tail)+len(w.partial) == 0 {
 		return w.ResponseWriter.Size()
 	}
-	return max(w.ResponseWriter.Size(), 0) + len(w.tail)
+	return max(w.ResponseWriter.Size(), 0) + len(w.tail) + len(w.partial)
 }
 
 func (w *chatResponseCreditWriter) WriteString(data string) (int, error) {
@@ -77,15 +85,48 @@ func (w *chatResponseCreditWriter) Write(data []byte) (int, error) {
 	return w.ResponseWriter.Write(data)
 }
 
-// 上游转发器按完整 SSE 行写入。正文即时透传，只保留用量行和末尾标记。
+// 转发器可能在缓冲区边界拆分 SSE 行。完整正文行即时透传，只保留用量行和末尾标记。
 func (w *chatResponseCreditWriter) writeStream(data []byte) (int, error) {
 	written := 0
+	limit := maxChatUsageTailBytes
+	creditPath := "usage.credit"
+	if w.responses {
+		limit = maxResponsesUsageTailBytes
+		creditPath = "response.usage.credit"
+	}
 	for len(data) > 0 {
 		length := len(data)
 		if newline := bytes.IndexByte(data, '\n'); newline >= 0 {
 			length = newline + 1
 		}
 		line := data[:length]
+		written += length
+		data = data[length:]
+		complete := line[len(line)-1] == '\n'
+		if w.skipLine || len(w.partial)+len(line) > limit {
+			if err := w.writeTail(nil); err != nil {
+				return written - length, err
+			}
+			if len(w.partial) > 0 {
+				if _, err := w.ResponseWriter.Write(w.partial); err != nil {
+					return written - length, err
+				}
+				w.partial = nil
+			}
+			if _, err := w.ResponseWriter.Write(line); err != nil {
+				return written - length, err
+			}
+			w.skipLine = !complete
+			continue
+		}
+		if !complete {
+			w.partial = append(w.partial, line...)
+			continue
+		}
+		if len(w.partial) > 0 {
+			line = append(w.partial, line...)
+			w.partial = nil
+		}
 		trimmed := bytes.TrimSpace(line)
 		payload, isData := bytes.CutPrefix(trimmed, []byte("data:"))
 		payload = bytes.TrimSpace(payload)
@@ -93,20 +134,23 @@ func (w *chatResponseCreditWriter) writeStream(data []byte) (int, error) {
 		if isData && bytes.HasPrefix(payload, []byte("{")) {
 			parsed := gjson.ParseBytes(payload)
 			isUsage = parsed.Get("usage").IsObject() && parsed.Get("choices.#").Int() == 0
-			if !isUsage && parsed.Get("usage.credit").Exists() {
-				line = joinChatCreditPayload(line, payload, nil)
+			if w.responses {
+				isUsage = parsed.Get("type").String() == "response.completed" && parsed.Get("response.usage").IsObject()
+			}
+			if !isUsage && parsed.Get(creditPath).Exists() {
+				line = joinCreditPayload(line, payload, creditPath, nil)
 			}
 		}
 		isDone := isData && bytes.Equal(payload, []byte("[DONE]"))
 		keepTail := isDone || isUsage || len(w.tail) > 0 &&
 			(len(trimmed) == 0 || bytes.HasPrefix(trimmed, []byte(":")))
 
-		if len(w.tail) > 0 && (isUsage || !keepTail || len(w.tail)+len(line) > maxChatUsageTailBytes) {
+		if len(w.tail) > 0 && (isUsage || !keepTail || len(w.tail)+len(line) > limit) {
 			if err := w.writeTail(nil); err != nil {
-				return written, err
+				return written - length, err
 			}
 		}
-		if keepTail && len(line) <= maxChatUsageTailBytes {
+		if keepTail && len(line) <= limit {
 			if isUsage {
 				w.start = bytes.Index(line, payload)
 				w.end = w.start + len(payload)
@@ -114,18 +158,16 @@ func (w *chatResponseCreditWriter) writeStream(data []byte) (int, error) {
 			w.tail = append(w.tail, line...)
 		} else {
 			if isUsage {
-				line = joinChatCreditPayload(line, payload, nil)
+				line = joinCreditPayload(line, payload, creditPath, nil)
 			}
 			n, err := w.ResponseWriter.Write(line)
 			if err != nil {
-				return written, err
+				return written - length, err
 			}
 			if n != len(line) {
-				return written, io.ErrShortWrite
+				return written - length, io.ErrShortWrite
 			}
 		}
-		written += length
-		data = data[length:]
 	}
 	return written, nil
 }
@@ -137,7 +179,7 @@ func (w *chatResponseCreditWriter) billingFinished() {
 }
 
 func (w *chatResponseCreditWriter) finish(ctx context.Context, billed bool) {
-	if w == nil || len(w.tail) == 0 {
+	if w == nil || len(w.tail)+len(w.partial) == 0 {
 		return
 	}
 	var credit *float64
@@ -148,14 +190,25 @@ func (w *chatResponseCreditWriter) finish(ctx context.Context, billed bool) {
 	}
 	stream := !w.json
 	if err := w.writeTail(credit); err == nil && stream {
+		if len(w.partial) > 0 {
+			_, _ = w.ResponseWriter.Write(w.partial)
+			w.partial = nil
+		}
 		w.Flush()
 	}
 }
 
 func (w *chatResponseCreditWriter) writeTail(credit *float64) error {
+	if len(w.tail) == 0 {
+		return nil
+	}
 	data := w.tail
 	if w.end > 0 {
-		data = joinChatCreditPayload(data, data[w.start:w.end], credit)
+		path := "usage.credit"
+		if w.responses && !w.json {
+			path = "response.usage.credit"
+		}
+		data = joinCreditPayload(data, data[w.start:w.end], path, credit)
 	}
 	if w.json {
 		w.Header().Del("Content-Length")
@@ -168,16 +221,16 @@ func (w *chatResponseCreditWriter) writeTail(credit *float64) error {
 	return err
 }
 
-func joinChatCreditPayload(data, payload []byte, credit *float64) []byte {
+func joinCreditPayload(data, payload []byte, path string, credit *float64) []byte {
 	var updated []byte
 	var err error
 	if credit != nil {
-		updated, err = sjson.SetBytes(payload, "usage.credit", *credit)
+		updated, err = sjson.SetBytes(payload, path, *credit)
 	} else {
-		if !gjson.GetBytes(payload, "usage.credit").Exists() {
+		if !gjson.GetBytes(payload, path).Exists() {
 			return data
 		}
-		updated, err = sjson.DeleteBytes(payload, "usage.credit")
+		updated, err = sjson.DeleteBytes(payload, path)
 	}
 	if err != nil {
 		return data

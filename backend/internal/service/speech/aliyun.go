@@ -170,6 +170,13 @@ func (s *aliyunASR) Finish(ctx context.Context) error {
 	}
 }
 func (s *aliyunASR) Close() error { return s.conn.CloseNow() }
+
+var workspaceIDPattern = regexp.MustCompile("^[a-zA-Z0-9-]{1,80}$")
+
+func ValidWorkspaceID(value string) bool {
+	return workspaceIDPattern.MatchString(value)
+}
+
 func (a Aliyun) Synthesize(ctx context.Context, m Model, c Credentials, text, voice string, emit func([]byte) error) (int64, error) {
 	units, err := AliyunCharacters(text)
 	if err != nil || units == 0 {
@@ -181,7 +188,7 @@ func (a Aliyun) Synthesize(ctx context.Context, m Model, c Credentials, text, vo
 	endpoint := "wss://dashscope.aliyuncs.com/api-ws/v1/inference/"
 	headers := http.Header{"Authorization": {"Bearer " + c.APIKey}}
 	if c.WorkspaceID != "" {
-		if !regexp.MustCompile("^[a-zA-Z0-9-]{1,80}$").MatchString(c.WorkspaceID) {
+		if !ValidWorkspaceID(c.WorkspaceID) {
 			return 0, ErrUnavailable
 		}
 		headers.Set("X-DashScope-WorkSpace", c.WorkspaceID)

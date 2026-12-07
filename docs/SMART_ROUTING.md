@@ -1,5 +1,7 @@
 # API Key 智能路由
 
+WorkMesh 已绑定的默认执行 Key 与同一集成托管的智能 Key 使用当前有效专属分组。模型目录和请求共享分组范围，订阅、积分、模型及协议规则在请求时校验。
+
 创建或编辑 API Key 时，选择「智能分组」，再选择路由策略。`auto` 会自动使用当前用户全部可用分组，无需手动选择；其他策略可跨厂商选择分组，其中 `sequential` 按用户排列的分组顺序尝试。实际请求仍须满足目标接口和账号的协议、模型及能力要求。单分组模式保留原有行为。
 
 管理员集成接口 `POST /api/v1/integrations/admin/users/:id/api-keys` 和 provision 的 Key 定义省略 `group_id` 时默认使用智能模式，候选为创建时该账号有权绑定的有效分组快照；传入 `group_id` 可创建单分组 Key。分组模型去重、账号/Key 的时间范围用量查询及登录 Token 接口见 [管理员集成接口文档](ADMIN_INTEGRATION_GATEWAY_API.md)。

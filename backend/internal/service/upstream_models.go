@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,7 +130,7 @@ type UpstreamModelMetadata struct {
 	Description              string                     `json:"description,omitempty"`
 	Reasoning                *bool                      `json:"reasoning,omitempty"`
 	DefaultReasoningLevel    string                     `json:"default_reasoning_level,omitempty"`
-	SupportedReasoningLevels []string                   `json:"supported_reasoning_levels,omitempty"`
+	SupportedReasoningLevels []string                   `json:"supported_reasoning_levels,omitzero"`
 	InputModalities          []string                   `json:"input_modalities,omitempty"`
 	ContextWindow            int64                      `json:"context_window,omitempty"`
 	MaxContextWindow         int64                      `json:"max_context_window,omitempty"`
@@ -660,8 +661,8 @@ func mergeUpstreamModelMetadata(primary, fallback UpstreamModelMetadata) (Upstre
 		merged.DefaultReasoningLevel = strings.TrimSpace(fallback.DefaultReasoningLevel)
 		changed = true
 	}
-	if len(merged.SupportedReasoningLevels) == 0 && len(fallback.SupportedReasoningLevels) > 0 {
-		merged.SupportedReasoningLevels = append([]string(nil), fallback.SupportedReasoningLevels...)
+	if merged.SupportedReasoningLevels == nil && fallback.SupportedReasoningLevels != nil {
+		merged.SupportedReasoningLevels = slices.Clone(fallback.SupportedReasoningLevels)
 		changed = true
 	}
 	if len(merged.InputModalities) == 0 && len(fallback.InputModalities) > 0 {
@@ -1740,15 +1741,17 @@ func extractUpstreamModelRawEntries(body []byte) ([]json.RawMessage, error) {
 }
 
 func upstreamMetadataFromCapabilityEntry(modelID string, entry upstreamModelCapabilityEntry) UpstreamModelMetadata {
-	levels := reasoningLevelsFromRawEntries(entry.SupportedReasoningLevels)
-	if len(levels) == 0 {
+	var levels []string
+	if entry.SupportedReasoningLevels != nil {
+		levels = reasoningLevelsFromRawEntries(entry.SupportedReasoningLevels)
+	} else if len(entry.ReasoningOptions) > 0 {
 		levels = reasoningLevelsFromModelsDevOptions(entry.ReasoningOptions)
 	}
 	reasoning := entry.Reasoning
 	if reasoning == nil {
 		reasoning = entry.SupportsThinking
 	}
-	if len(levels) == 0 && entry.SupportsThinking != nil && *entry.SupportsThinking {
+	if levels == nil && entry.SupportsThinking != nil && *entry.SupportsThinking {
 		level := "high"
 		fixedLevel := normalizeReasoningLevel(modelID[strings.LastIndex(modelID, "-")+1:])
 		if stringSliceContains([]string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, fixedLevel) {

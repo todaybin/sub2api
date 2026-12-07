@@ -858,6 +858,26 @@ func (r *groupRepository) ListActive(ctx context.Context) ([]service.Group, erro
 	return outGroups, nil
 }
 
+// ListActiveExclusive 返回签名集成可见的有效专属分组。
+func (r *groupRepository) ListActiveExclusive(ctx context.Context) ([]service.Group, error) {
+	const limit = 512
+	rows, err := r.client.Group.Query().
+		Where(group.StatusEQ(service.StatusActive), group.IsExclusiveEQ(true), group.DeletedAtIsNil()).
+		Order(dbent.Asc(group.FieldSortOrder), dbent.Asc(group.FieldID)).
+		Limit(limit + 1).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) > limit {
+		return nil, service.ErrSmartGroupUnavailable
+	}
+	groups := make([]service.Group, 0, len(rows))
+	for _, row := range rows {
+		groups = append(groups, *groupEntityToService(row))
+	}
+	return groups, nil
+}
+
 func (r *groupRepository) ListActiveIDs(ctx context.Context) ([]int64, error) {
 	if r.sql != nil {
 		rows, err := r.sql.QueryContext(ctx, `

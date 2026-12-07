@@ -40,6 +40,12 @@ func (h *GatewayHandler) SmartRouting(subscriptions *service.SubscriptionService
 			return err
 		}
 		path := c.Request.URL.Path
+		// 语音目录和会话按语音服务配置及积分分组独立授权。
+		switch c.FullPath() {
+		case "/v1/speech/catalog", "/v1/speech/sessions", "/v1/speech/sessions/:id/usage":
+			c.Next()
+			return
+		}
 		if c.Param("request_id") != "" || c.Param("call_id") != "" {
 			if err := h.resolveSmartOwner(c, key, subscriptions); err != nil {
 				status := http.StatusServiceUnavailable

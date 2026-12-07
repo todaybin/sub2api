@@ -452,6 +452,8 @@ GET /api/v1/integrations/admin/users/123/points-history?page=1&page_size=20
 
 ### 5.4 新增 Key（默认智能分组）
 
+WorkMesh 可通过 `PUT /api/v1/integrations/admin/users/{user_id}/workmesh-smart-routing` 绑定已有个人账号的默认执行 Key。正文包含整数 `key_id`、开户时的 `external_id` 和 16 位十六进制 `key_fingerprint`。成功返回 `data.bound=true`。相同参数可重试，身份或 Key 不一致时拒绝。绑定成功后，默认执行 Key 和当前集成以托管入口创建的 `smart/auto` Key 按有效专属分组实时解析模型和路由。订阅型分组仍要求有效订阅或允许积分计费。
+
 ```http
 POST /api/v1/integrations/admin/users/123/api-keys
 Idempotency-Key: create-key-user-123-001

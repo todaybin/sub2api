@@ -33,6 +33,81 @@ func TestAPIKeyRepoSuite(t *testing.T) {
 	suite.Run(t, new(APIKeyRepoSuite))
 }
 
+func (s *APIKeyRepoSuite) TestManagedKeysLifecycle() {
+	owner := s.mustCreateUser("managed-owner@test.com")
+	other := s.mustCreateUser("managed-other@test.com")
+	expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	managed := &service.APIKey{UserID: owner.ID, Key: "sk-managed-fixture", Name: "开发环境", Status: service.StatusActive, ExpiresAt: &expiry, ManagedIntegrationAppID: "workmesh-test"}
+	ordinary := &service.APIKey{UserID: owner.ID, Key: "sk-system-fixture", Name: "系统默认", Status: service.StatusActive}
+	s.Require().NoError(s.repo.Create(s.ctx, ordinary))
+	s.Require().NoError(s.repo.Create(s.ctx, managed))
+	params := pagination.PaginationParams{Page: 1, PageSize: 10}
+	rows, page, err := s.repo.ListByUserID(s.ctx, owner.ID, params, service.APIKeyListFilters{ManagedIntegrationAppID: "workmesh-test"})
+	s.Require().NoError(err)
+	s.Require().EqualValues(1, page.Total)
+	s.Require().Len(rows, 1)
+	s.Require().Equal(managed.ID, rows[0].ID)
+	s.Require().True(expiry.Equal(*rows[0].ExpiresAt))
+	for _, lookup := range []struct {
+		owner, id int64
+		app       string
+	}{
+		{other.ID, managed.ID, "workmesh-test"}, {owner.ID, managed.ID, "other-app"}, {owner.ID, ordinary.ID, "workmesh-test"},
+	} {
+		_, err := s.repo.FindManagedAPIKey(s.ctx, lookup.owner, lookup.id, lookup.app)
+		s.Require().ErrorIs(err, service.ErrAPIKeyNotFound)
+	}
+	original := &rows[0]
+	s.Require().NoError(s.repo.UpdateLastUsed(s.ctx, managed.ID, original.UpdatedAt.Add(time.Minute)))
+	touched, err := s.repo.FindManagedAPIKey(s.ctx, owner.ID, managed.ID, "workmesh-test")
+	s.Require().NoError(err)
+	s.Require().Equal(service.ManagedKeyVersion(original), service.ManagedKeyVersion(touched))
+	managed.Name, managed.ExpiresAt = "外部开发", nil
+	s.Require().NoError(s.repo.Update(s.ctx, managed, service.APIKeyUpdateFields{Name: true, ExpiresAt: true, ExpectedSettings: original}))
+	s.Require().ErrorIs(s.repo.DeleteManagedAPIKey(s.ctx, original, "workmesh-test"), service.ErrManagedAPIKeyConflict)
+	got, err := s.repo.FindManagedAPIKey(s.ctx, owner.ID, managed.ID, "workmesh-test")
+	s.Require().NoError(err)
+	s.Require().Nil(got.ExpiresAt)
+	s.Require().Equal("外部开发", got.Name)
+	s.Require().NoError(s.repo.DeleteManagedAPIKey(s.ctx, got, "workmesh-test"))
+	_, err = s.repo.GetByKeyForAuth(s.ctx, managed.Key)
+	s.Require().ErrorIs(err, service.ErrAPIKeyNotFound)
+	_, err = s.repo.GetByKeyForAuth(s.ctx, ordinary.Key)
+	s.Require().NoError(err)
+}
+
+func (s *APIKeyRepoSuite) TestWorkMeshSmartRoutingBinding() {
+	owner := s.mustCreateUser("workmesh-routing-owner@test.com")
+	other := s.mustCreateUser("workmesh-routing-other@test.com")
+	const external = "workmesh:test:personal:workmesh:user:9"
+	s.Require().NoError(s.client.User.UpdateOneID(owner.ID).SetExternalID(external).Exec(s.ctx))
+	create := func(secret, appID string) *service.APIKey {
+		key := &service.APIKey{UserID: owner.ID, Key: secret, Name: "fixture", Status: service.StatusActive, RoutingMode: "smart", RoutingStrategy: "auto", ManagedIntegrationAppID: appID}
+		s.Require().NoError(s.repo.Create(s.ctx, key))
+		return key
+	}
+	defaultKey := create("sk-routing-default", "")
+	managed := create("sk-routing-managed", "studio")
+	otherApp := create("sk-routing-other-app", "other-app")
+	ordinary := create("sk-routing-ordinary", "")
+	s.Require().ErrorIs(s.repo.BindWorkMeshSmartRouting(s.ctx, other.ID, defaultKey.ID, "studio", external, defaultKey.Key), service.ErrAPIKeyNotFound)
+	s.Require().ErrorIs(s.repo.BindWorkMeshSmartRouting(s.ctx, owner.ID, defaultKey.ID, "studio", external, "wrong"), service.ErrAPIKeyNotFound)
+	s.Require().NoError(s.repo.BindWorkMeshSmartRouting(s.ctx, owner.ID, defaultKey.ID, "studio", external, defaultKey.Key))
+	s.Require().NoError(s.repo.BindWorkMeshSmartRouting(s.ctx, owner.ID, defaultKey.ID, "studio", external, defaultKey.Key))
+	s.Require().ErrorIs(s.repo.BindWorkMeshSmartRouting(s.ctx, owner.ID, ordinary.ID, "studio", external, ordinary.Key), service.ErrAPIKeyNotFound)
+	for _, entry := range []struct {
+		id   int64
+		want bool
+	}{{defaultKey.ID, true}, {managed.ID, true}, {ordinary.ID, false}, {otherApp.ID, false}} {
+		got, err := s.repo.UsesWorkMeshSmartRouting(s.ctx, owner.ID, entry.id, "")
+		s.Require().NoError(err)
+		s.Require().Equal(entry.want, got)
+	}
+	bound, err := s.repo.UsesWorkMeshSmartRouting(s.ctx, owner.ID, 0, "studio")
+	s.Require().NoError(err)
+	s.Require().True(bound)
+}
+
 // --- Create / GetByID / GetByKey ---
 
 func (s *APIKeyRepoSuite) TestCreate() {

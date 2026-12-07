@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -1168,6 +1169,38 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, *pagination.PaginationResult, error) {
 	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	return r.listAccountsPage(ctx, params, q)
+}
+
+var _ service.SpeechAccountRepository = (*accountRepository)(nil)
+
+func (r *accountRepository) ListSpeechAccounts(ctx context.Context, params pagination.PaginationParams, platforms []string, activeOnly bool, search string) ([]service.Account, *pagination.PaginationResult, error) {
+	q := r.accountListFilteredQuery("", service.AccountTypeAPIKey, "", search, 0, "").
+		Where(dbaccount.PlatformIn(platforms...))
+	if activeOnly {
+		q = q.Where(dbaccount.StatusEQ(service.StatusActive))
+	}
+	return r.listAccountsPage(ctx, params, q)
+}
+
+func (r *accountRepository) UpdateSpeechAccount(ctx context.Context, account *service.Account, expected time.Time) (*service.Account, error) {
+	row, err := r.client.Account.UpdateOneID(account.ID).
+		Where(dbaccount.DeletedAtIsNil(), dbaccount.PlatformEQ(account.Platform),
+			dbaccount.TypeEQ(service.AccountTypeAPIKey), dbaccount.UpdatedAtEQ(expected)).
+		SetName(account.Name).
+		SetCredentials(account.Credentials).
+		Save(ctx)
+	if dbent.IsNotFound(err) {
+		return nil, service.ErrSpeechAccountConflict
+	}
+	if err != nil {
+		return nil, fmt.Errorf("更新语音账号 %d: %w", account.ID, err)
+	}
+	r.syncSchedulerAccountSnapshot(ctx, account.ID)
+	return accountEntityToService(row), nil
+}
+
+func (r *accountRepository) listAccountsPage(ctx context.Context, params pagination.PaginationParams, q *dbent.AccountQuery) ([]service.Account, *pagination.PaginationResult, error) {
 	// Clone before Count so interceptor-appended predicates (SoftDeleteMixin's
 	// deleted_at IS NULL) don't accumulate on the shared builder and pollute the
 	// subsequent list query. Same pattern used in group_repo/promo_code_repo/user_repo

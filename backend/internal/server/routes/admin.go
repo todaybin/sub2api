@@ -39,6 +39,9 @@ func RegisterAdminRoutes(
 		if h.OpenAIGateway != nil {
 			admin.GET("/speech/models", h.OpenAIGateway.SpeechAdminModels)
 			admin.PUT("/speech/models", h.OpenAIGateway.SpeechAdminModels)
+			admin.GET("/speech/accounts", h.OpenAIGateway.SpeechAdminAccounts)
+			admin.POST("/speech/accounts", h.OpenAIGateway.SpeechAdminAccounts)
+			admin.PUT("/speech/accounts/:id", h.OpenAIGateway.SpeechAdminAccounts)
 			admin.GET("/speech/reconciliation", h.OpenAIGateway.SpeechAdminReconciliation)
 			admin.POST("/speech/meters/:id/reconcile", h.OpenAIGateway.SpeechAdminReconciliation)
 		}
@@ -332,6 +335,12 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		users.GET("/:id/points-history", h.Admin.User.PointsHistory)
 		users.GET("/:id/api-keys", h.Admin.User.GetUserAPIKeys)
 		users.POST("/:id/api-keys", h.Admin.User.CreateUserAPIKey)
+		users.PUT("/:id/workmesh-smart-routing", h.Admin.User.BindWorkMeshSmartRouting)
+		users.GET("/:id/managed-api-keys", h.Admin.User.ManagedAPIKeys)
+		users.GET("/:id/managed-api-keys/:keyID/credential", h.Admin.User.ManagedAPIKeys)
+		users.POST("/:id/managed-api-keys", h.Admin.User.ManagedAPIKeys)
+		users.PATCH("/:id/managed-api-keys/:keyID", h.Admin.User.ManagedAPIKeys)
+		users.DELETE("/:id/managed-api-keys/:keyID", h.Admin.User.ManagedAPIKeys)
 		users.POST("/:id/token", h.Admin.User.IssueUserToken)
 		users.GET("/:id/models", h.Admin.User.GetUserModels)
 		users.GET("/:id/usage", h.Admin.User.GetUserUsage)

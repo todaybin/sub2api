@@ -50,8 +50,9 @@ func NewIntegrationAdminGateway(engine *gin.Engine, settings *service.SettingSer
 			AbortWithError(c, http.StatusForbidden, "INTEGRATION_ROUTE_FORBIDDEN", "This admin route is not available to integrations")
 			return
 		}
-		// 新订阅协议正文有界，保留原管理接口的既有行为。
-		if strings.HasPrefix(path, "/subscriptions/control-v1/") {
+		// 在读取签名正文前限制新写入端点的请求大小。
+		if strings.HasPrefix(path, "/subscriptions/control-v1/") ||
+			strings.HasPrefix(path, "/users/") && (strings.Contains(path, "/managed-api-keys") || strings.HasSuffix(path, "/workmesh-smart-routing")) {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		}
 		appid, ok := verifyIntegrationRequest(c, targetPath, settings, redisClient)

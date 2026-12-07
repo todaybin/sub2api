@@ -113,6 +113,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if err != nil {
 		return nil, fmt.Errorf("marshal chat completions fallback request: %w", err)
 	}
+	if account.Platform == PlatformZhipu {
+		chatBody, _ = NormalizeGLMOpenAIReasoningEffort(chatBody, upstreamModel)
+	}
 	if account.Platform == PlatformCodeBuddy {
 		chatBody, err = ensureCodeBuddySystemPrompt(chatBody)
 		if err != nil {

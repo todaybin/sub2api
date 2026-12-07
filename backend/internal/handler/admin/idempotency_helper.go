@@ -25,6 +25,21 @@ const (
 	idempotencyStoreUnavailableFailOpen
 )
 
+// ExecuteRequiredAdminIdempotent 要求新管理写接口提供幂等键并使用持久协调器。
+func ExecuteRequiredAdminIdempotent(c *gin.Context, scope string, payload any, execute func(context.Context) (any, error)) (*service.IdempotencyExecuteResult, error) {
+	key, err := service.NormalizeIdempotencyKey(c.GetHeader("Idempotency-Key"))
+	if err != nil {
+		return nil, err
+	}
+	if key == "" {
+		return nil, service.ErrIdempotencyKeyRequired
+	}
+	if service.DefaultIdempotencyCoordinator() == nil {
+		return nil, service.ErrIdempotencyStoreUnavail
+	}
+	return executeAdminIdempotent(c, scope, payload, service.DefaultWriteIdempotencyTTL(), execute)
+}
+
 func executeAdminIdempotent(
 	c *gin.Context,
 	scope string,
@@ -80,7 +95,7 @@ func executeAdminIdempotentWithTimeout(
 		IdempotencyKey:    c.GetHeader("Idempotency-Key"),
 		Payload:           payload,
 		RequireKey:        true,
-		SensitiveResponse: scope == "admin.users.token.issue" || (c.GetString(middleware2.IntegrationAppIDContextKey) != "" && (scope == "admin.users.api-keys.create" || scope == "admin.users.provision")),
+		SensitiveResponse: scope == "admin.users.token.issue" || (c.GetString(middleware2.IntegrationAppIDContextKey) != "" && (scope == "admin.users.api-keys.create" || scope == "admin.users.provision" || scope == "admin.users.managed-api-keys.post")),
 		TTL:               ttl,
 		ExecutionTimeout:  executionTimeout,
 	}, execute)
