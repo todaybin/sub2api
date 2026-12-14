@@ -41,8 +41,12 @@ func (h *OpenAIGatewayHandler) redeemSpeechMode(c *gin.Context, kind, mode strin
 	}
 	key, err := h.speechSessionKey(c.Request.Context(), c, session)
 	if err == nil {
-		var models []speech.Model
-		models, err = h.gatewayService.SpeechModels(c.Request.Context(), key)
+		models, catalogErr := h.gatewayService.SpeechModels(c.Request.Context(), key)
+		if catalogErr != nil {
+			endSpeechMode(store, session.ID, false)
+			speechError(c, 503, "SPEECH_UNAVAILABLE")
+			return nil, nil, nil
+		}
 		for _, model := range models {
 			if model.ID == session.Model.ID && model.Kind == kind && model.EffectiveMode() == mode && service.SpeechBillingGroup(key, model, session.GroupID) != nil {
 				return session, store, key

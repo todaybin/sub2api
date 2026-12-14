@@ -45,7 +45,11 @@ func (s *APIKeyService) DeleteManagedAPIKey(ctx context.Context, userID, keyID i
 	if ManagedKeyVersion(key) != version {
 		return ErrManagedAPIKeyConflict
 	}
-	if err := s.apiKeyRepo.(managedAPIKeyRepository).DeleteManagedAPIKey(ctx, key, appID); err != nil {
+	repo, ok := s.apiKeyRepo.(managedAPIKeyRepository)
+	if !ok {
+		return ErrAPIKeyNotFound
+	}
+	if err := repo.DeleteManagedAPIKey(ctx, key, appID); err != nil {
 		return err
 	}
 	s.InvalidateAuthCacheByKey(ctx, key.Key)
