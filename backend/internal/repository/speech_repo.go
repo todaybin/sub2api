@@ -19,10 +19,10 @@ func (r *usageBillingRepository) CreateSpeechSession(ctx context.Context, s *ser
 	_, err = r.db.ExecContext(ctx, "INSERT INTO speech_sessions(id,api_key_id,user_id,group_id,request_id,ticket_hash,model,state,expires_at,language) VALUES($1,$2,$3,$4,$5,$6,$7,'created',$8,$9)", s.ID, s.APIKeyID, s.UserID, s.GroupID, s.RequestID, s.TicketHash, model, s.ExpiresAt, s.Language)
 	return err
 }
-func (r *usageBillingRepository) RedeemSpeechSession(ctx context.Context, hash string) (*service.SpeechSessionRecord, error) {
+func (r *usageBillingRepository) RedeemSpeechSession(ctx context.Context, hash, id, kind, mode string) (*service.SpeechSessionRecord, error) {
 	s := &service.SpeechSessionRecord{}
 	var model []byte
-	err := r.db.QueryRowContext(ctx, "UPDATE speech_sessions SET state='active' WHERE ticket_hash=$1 AND state='created' AND expires_at>NOW() RETURNING id,api_key_id,user_id,group_id,model,language", hash).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.Language)
+	err := r.db.QueryRowContext(ctx, "UPDATE speech_sessions SET state='active' WHERE ticket_hash=$1 AND id=$2 AND model->>'kind'=$3 AND COALESCE(NULLIF(model->>'mode',''), CASE WHEN $3='asr' THEN 'realtime' ELSE 'single' END)=$4 AND state='created' AND expires_at>NOW() RETURNING id,api_key_id,user_id,group_id,model,language", hash, id, kind, mode).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.Language)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +115,14 @@ func (r *usageBillingRepository) ListSpeechMeters(ctx context.Context, id string
 	}
 	return values, rows.Err()
 }
+
+// priorSpeechSeconds 读取同一会话中已结算的早期计量窗口。
+func priorSpeechSeconds(ctx context.Context, db pointsSettlementSQL, session, meter string) (float64, error) {
+	var seconds float64
+	err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity),0) FROM speech_meter_segments WHERE session_id=$1 AND id<$2 AND state='settled'", session, meter).Scan(&seconds)
+	return seconds, err
+}
+
 func (r *usageBillingRepository) RecoverSpeechBilling(ctx context.Context) error {
 	// 已过期的活动预扣仍由原积分事务结算；正文不会进入恢复任务。
 	expired, err := r.db.QueryContext(ctx, "SELECT m.id,m.session_id,m.reservation_id,m.quantity,m.unit,s.api_key_id,s.user_id,s.group_id,s.model,p.points_per_usd FROM speech_meter_segments m JOIN speech_sessions s ON s.id=m.session_id JOIN points_reservations p ON p.id=m.reservation_id WHERE m.state='pending' AND m.supplier_state NOT IN ('inflight','unknown') AND p.state='active' AND p.expires_at<NOW() ORDER BY m.updated_at LIMIT 100")
@@ -149,13 +157,17 @@ func (r *usageBillingRepository) RecoverSpeechBilling(ctx context.Context) error
 		if err = json.Unmarshal(v.model, &model); err != nil {
 			return err
 		}
-		cost, e := model.Cost(v.meter.Quantity)
-		if e != nil {
-			return e
+		var prior float64
+		if model.DurationPricing() {
+			prior, err = priorSpeechSeconds(ctx, r.db, v.meter.SessionID, v.meter.ID)
+			if err != nil {
+				return err
+			}
 		}
-		v.meter.Points = service.PointsCost(cost, v.rate)
+		if err = v.meter.SetBillingCommand(model, v.key, v.user, v.group, v.rate, prior); err != nil {
+			return err
+		}
 		v.meter.State = "ready"
-		v.meter.Command = &service.UsageBillingCommand{RequestID: v.meter.ID, APIKeyID: v.key, UserID: v.user, AccountID: model.AccountID, Model: model.ID, BillingType: service.BillingTypePoints, MediaType: "audio", PointsReservationID: v.meter.ReservationID, PointsGroupID: v.group, PointsPerUSD: v.rate, PointsCostUSD: cost, APIKeyQuotaCost: cost, APIKeyRateLimitCost: cost}
 		if err = r.PutSpeechMeter(ctx, &v.meter); err != nil {
 			return err
 		}

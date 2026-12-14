@@ -63,8 +63,21 @@ func (h *OpenAIGatewayHandler) SpeechCatalog(c *gin.Context) {
 		return
 	}
 	items := []gin.H{}
+	allModes := c.Query("mode") == "all"
 	for _, m := range models {
-		items = append(items, gin.H{"id": m.ID, "label": m.Label, "kind": m.Kind, "provider": m.Provider, "languages": m.Languages, "voices": m.Voices, "unit": m.Unit, "usdPerUnit": m.USDPerUnit, "priceVersion": m.Version, "priceLabel": fmt.Sprintf("%.8f USD/%s", *m.USDPerUnit, m.Unit)})
+		if !allModes && (m.Kind == "asr" && m.EffectiveMode() == speech.ModeSingle || m.Kind == "tts" && m.EffectiveMode() == speech.ModeRealtime) {
+			continue
+		}
+		item := gin.H{"id": m.ID, "label": m.Label, "kind": m.Kind, "provider": m.Provider, "mode": m.EffectiveMode(), "languages": m.Languages, "voices": m.Voices, "unit": m.MeterUnit(), "priceVersion": m.Version}
+		if m.DurationPricing() {
+			item["pointsPerMinute"] = *m.PointsPerMinute
+			item["minimumBillableSeconds"] = m.MinimumSeconds()
+			item["priceLabel"] = fmt.Sprintf("%.8f 积分/分钟", *m.PointsPerMinute)
+		} else if m.USDPerUnit != nil {
+			item["usdPerUnit"] = m.USDPerUnit
+			item["priceLabel"] = fmt.Sprintf("%.8f USD/%s", *m.USDPerUnit, m.Unit)
+		}
+		items = append(items, item)
 	}
 	c.JSON(200, gin.H{"items": items})
 }
@@ -133,7 +146,17 @@ func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 		speechError(c, 409, "SPEECH_SESSION_CONFLICT")
 		return
 	}
-	c.JSON(200, gin.H{"sessionId": session.ID, "ticket": ticket, "streamPath": "/v1/speech/sessions/" + session.ID + "/stream", "expiresIn": 60})
+	base := "/v1/speech/sessions/" + session.ID
+	path := "/stream"
+	switch {
+	case chosen.Kind == "asr" && chosen.EffectiveMode() == speech.ModeSingle:
+		path = "/transcription"
+	case chosen.Kind == "tts" && chosen.EffectiveMode() == speech.ModeRealtime:
+		path = "/synthesis-stream"
+	case chosen.Kind == "tts":
+		path = "/synthesis"
+	}
+	c.JSON(200, gin.H{"sessionId": session.ID, "ticket": ticket, "streamPath": base + "/stream", "executionPath": base + path, "mode": chosen.EffectiveMode(), "expiresIn": 60})
 }
 func (h *OpenAIGatewayHandler) SpeechUsage(c *gin.Context) {
 	key, ok := middleware.GetAPIKeyFromContext(c)
@@ -156,7 +179,23 @@ func (h *OpenAIGatewayHandler) SpeechUsage(c *gin.Context) {
 		speechError(c, 503, "SPEECH_STORAGE_UNAVAILABLE")
 		return
 	}
-	c.JSON(200, gin.H{"sessionId": session.ID, "model": session.Model.ID, "feature": session.Model.Kind, "priceVersion": session.Model.Version, "state": session.State, "items": meters})
+	summary := gin.H{"sessionId": session.ID, "model": session.Model.ID, "feature": session.Model.Kind, "priceVersion": session.Model.Version, "state": session.State, "items": meters}
+	var actual, confirmed, points float64
+	for _, meter := range meters {
+		actual += meter.Quantity
+		if meter.State == "settled" {
+			points += meter.Points
+		}
+		if meter.SupplierState == "confirmed" {
+			confirmed += meter.Quantity
+		}
+	}
+	if session.Model.DurationPricing() {
+		summary["points"] = service.QuantizeUsageBillingAmount(points)
+		summary["actualSeconds"] = service.QuantizeUsageBillingAmount(actual)
+		summary["billableSeconds"] = session.Model.BillableSeconds(service.QuantizeUsageBillingAmount(confirmed))
+	}
+	c.JSON(200, summary)
 }
 func (h *OpenAIGatewayHandler) SpeechAdminModels(c *gin.Context) {
 	if c.Request.Method == "GET" {
@@ -194,31 +233,13 @@ func (h *OpenAIGatewayHandler) SpeechAdminModels(c *gin.Context) {
 
 // SpeechStream 仅接受一次性票据，不借用管理员身份或页面的长期 API Key。
 func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
-	token := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if len(token) != 43 {
-		speechError(c, 401, "SPEECH_TICKET_INVALID")
+	session, store, key := h.redeemSpeechMode(c, "asr", speech.ModeRealtime)
+	if session == nil {
 		return
 	}
-	hash := sha256.Sum256([]byte(token))
-	store, err := h.gatewayService.SpeechStore()
-	if err != nil {
-		speechError(c, 503, "SPEECH_UNAVAILABLE")
-		return
-	}
-	session, err := store.RedeemSpeechSession(c.Request.Context(), hex.EncodeToString(hash[:]))
-	if err != nil || session.ID != c.Param("id") {
-		speechError(c, 403, "SPEECH_TICKET_INVALID")
-		return
-	}
-	key, err := h.speechSessionKey(c.Request.Context(), c, session)
-	if err != nil {
-		speechError(c, 403, "SPEECH_FORBIDDEN")
-		return
-	}
-	if session.Model.Kind != "asr" {
-		speechError(c, 400, "SPEECH_ASR_MODEL_REQUIRED")
-		return
-	}
+	complete := false
+	defer func() { endSpeechMode(store, session.ID, complete) }()
+
 	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
 	if err != nil {
 		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
@@ -238,12 +259,6 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 	conn.SetReadLimit(24000)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Hour)
 	defer cancel()
-	state := "interrupted"
-	defer func() {
-		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-		defer done()
-		_ = store.EndSpeechSession(cleanup, session.ID, state)
-	}()
 	emit := func(value any) error {
 		raw, _ := json.Marshal(value)
 		writeCtx, done := context.WithTimeout(ctx, 5*time.Second)
@@ -255,6 +270,7 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 	var release func()
 	var window, sequence int
 	var frozenRate float64
+	var priorSeconds float64
 	settle := func() error {
 		if meter == nil {
 			return nil
@@ -270,14 +286,11 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 		} else if meter.Quantity == 0 {
 			meter.State = "released"
 			err = store.PutSpeechMeter(cleanup, meter)
-		} else if *session.Model.USDPerUnit == 0 {
-			meter.State = "settled"
-			err = store.PutSpeechMeter(cleanup, meter)
 		} else {
-			cost, _ := session.Model.Cost(meter.Quantity)
-			meter.Points = service.PointsCost(cost, payment.Rate)
-			cmd := &service.UsageBillingCommand{RequestID: meter.ID, APIKeyID: key.ID, UserID: key.User.ID, AccountID: session.Model.AccountID, Model: session.Model.ID, BillingType: service.BillingTypePoints, MediaType: "audio", PointsReservationID: payment.ID, PointsGroupID: key.Group.ID, PointsPerUSD: payment.Rate, PointsCostUSD: cost, APIKeyQuotaCost: cost, APIKeyRateLimitCost: cost}
-			err = h.gatewayService.SpeechSettle(cleanup, meter, cmd)
+			err = h.settleSpeechMeter(cleanup, store, session.Model, key, meter, payment, priorSeconds)
+			if err == nil {
+				priorSeconds = service.QuantizeUsageBillingAmount(priorSeconds + meter.Quantity)
+			}
 		}
 		// 失败保留 pending 预扣及用量，由现有恢复循环对账；停止续租后才会被恢复。
 		if release != nil {
@@ -315,24 +328,14 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 		if !allowed {
 			return fmt.Errorf("SPEECH_MODEL_FORBIDDEN")
 		}
-		cost, _ := session.Model.Cost(60)
-		reservation := "free"
-		if cost > 0 {
-			if e = h.billingCacheService.CheckBillingEligibility(ctx, fresh.User, fresh, fresh.Group, nil, ""); e != nil {
-				return e
-			}
+		reserved, done, err := h.reserveSpeechPayment(ctx, fresh, session.Model, priorSeconds, 60)
+		if err != nil {
+			return err
 		}
-		if cost > 0 {
-			paymentCtx, done, selected, e := h.billingCacheService.ReservePointsPayment(ctx, fresh, cost)
-			if e != nil {
-				return e
-			}
-			if !selected {
-				return fmt.Errorf("SPEECH_POINTS_REQUIRED")
-			}
-			release = done
-			payment = service.PointsPaymentFromContext(paymentCtx)
-			if frozenRate != 0 && payment.Rate != frozenRate {
+		reservation := "free"
+		payment, release = reserved, done
+		if payment != nil {
+			if !session.Model.DurationPricing() && frozenRate != 0 && payment.Rate != frozenRate {
 				release()
 				release = nil
 				return fmt.Errorf("SPEECH_RATE_CHANGED")
@@ -378,7 +381,7 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 			err = upstream.Finish(finishCtx)
 			done()
 			if err == nil && settle() == nil {
-				state = "completed"
+				complete = true
 				_ = emit(gin.H{"type": "completed"})
 			}
 			return

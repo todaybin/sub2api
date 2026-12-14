@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 const speechSettingsKey = "workmesh_speech_models_v1"
@@ -34,9 +36,43 @@ type SpeechMeterRecord struct {
 	ProviderRequestID string               `json:"providerRequestId"`
 	Command           *UsageBillingCommand `json:"-"`
 }
+
+// SetBillingCommand 统一构造在线、恢复和人工结算的账务指令。
+func (m *SpeechMeterRecord) SetBillingCommand(model speech.Model, key, user, group int64, rate, prior float64) error {
+	var cost float64
+	var directPoints *float64
+	if model.DurationPricing() {
+		points, err := model.DurationPoints(prior, m.Quantity)
+		if err != nil {
+			return err
+		}
+		if rate <= 0 {
+			return ErrBillingServiceUnavailable
+		}
+		m.Points = points
+		directPoints = &points
+		// API Key 配额和原有报表使用内部金额单位，钱包扣款取直接积分。
+		cost, _ = decimal.NewFromFloat(points).DivRound(decimal.NewFromFloat(rate), 8).Float64()
+	} else {
+		var err error
+		cost, err = model.Cost(m.Quantity)
+		if err != nil {
+			return err
+		}
+		m.Points = PointsCost(cost, rate)
+	}
+	m.Command = &UsageBillingCommand{
+		RequestID: m.ID, APIKeyID: key, UserID: user, AccountID: model.AccountID,
+		Model: model.ID, BillingType: BillingTypePoints, MediaType: "audio",
+		PointsReservationID: m.ReservationID, PointsGroupID: group, PointsPerUSD: rate,
+		PointsCostUSD: cost, SpeechPoints: directPoints, APIKeyQuotaCost: cost, APIKeyRateLimitCost: cost,
+	}
+	return nil
+}
+
 type SpeechStore interface {
 	CreateSpeechSession(context.Context, *SpeechSessionRecord) error
-	RedeemSpeechSession(context.Context, string) (*SpeechSessionRecord, error)
+	RedeemSpeechSession(ctx context.Context, hash, id, kind, mode string) (*SpeechSessionRecord, error)
 	GetSpeechSession(context.Context, string, int64) (*SpeechSessionRecord, error)
 	EndSpeechSession(context.Context, string, string) error
 	PutSpeechMeter(context.Context, *SpeechMeterRecord) error
@@ -140,7 +176,19 @@ func (s *OpenAIGatewayService) SpeechAdapter(ctx context.Context, m speech.Model
 	return nil, creds, speech.ErrUnavailable
 }
 func SpeechConfigVersion(models []speech.Model) string {
-	raw, _ := json.Marshal(models)
+	normalized := append([]speech.Model{}, models...)
+	for i := range normalized {
+		if normalized[i].DurationPricing() {
+			minimum := normalized[i].MinimumSeconds()
+			normalized[i].MinimumBillableSeconds = &minimum
+		}
+		legacy := normalized[i]
+		legacy.Mode = ""
+		if normalized[i].EffectiveMode() == legacy.EffectiveMode() {
+			normalized[i].Mode = ""
+		}
+	}
+	raw, _ := json.Marshal(normalized)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -194,6 +242,11 @@ func (s *OpenAIGatewayService) SetSpeechModels(ctx context.Context, m []speech.M
 		for _, o := range old {
 			if v.ID == o.ID && v.Version == o.Version {
 				a, b := v, o
+				a.Mode, b.Mode = a.EffectiveMode(), b.EffectiveMode()
+				if a.DurationPricing() && b.DurationPricing() {
+					amin, bmin := a.MinimumSeconds(), b.MinimumSeconds()
+					a.MinimumBillableSeconds, b.MinimumBillableSeconds = &amin, &bmin
+				}
 				a.Enabled = false
 				b.Enabled = false
 				a.Groups = nil

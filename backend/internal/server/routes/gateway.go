@@ -33,6 +33,8 @@ func RegisterGatewayRoutes(
 	if h.OpenAIGateway != nil {
 		r.GET("/v1/speech/sessions/:id/stream", h.OpenAIGateway.SpeechStream)
 		r.POST("/v1/speech/sessions/:id/synthesis", h.OpenAIGateway.SpeechSynthesis)
+		r.POST("/v1/speech/sessions/:id/transcription", h.OpenAIGateway.SpeechTranscription)
+		r.GET("/v1/speech/sessions/:id/synthesis-stream", h.OpenAIGateway.SpeechSynthesisStream)
 	}
 	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)

@@ -49,8 +49,8 @@ func TestSpeechTicketRedeemIsAtomicAndExpiredRejected(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	repo := &usageBillingRepository{db: db}
-	mock.ExpectQuery("UPDATE speech_sessions SET state='active'.*state='created'.*expires_at>NOW").WithArgs("expired").WillReturnError(errors.New("no matching ticket"))
-	if _, e = repo.RedeemSpeechSession(context.Background(), "expired"); e == nil {
+	mock.ExpectQuery("UPDATE speech_sessions SET state='active'.*state='created'.*expires_at>NOW").WithArgs("expired", "session", "asr", "realtime").WillReturnError(errors.New("no matching ticket"))
+	if _, e = repo.RedeemSpeechSession(context.Background(), "expired", "session", "asr", "realtime"); e == nil {
 		t.Fatal("失效票据被接受")
 	}
 	if e = mock.ExpectationsWereMet(); e != nil {
@@ -79,8 +79,8 @@ func TestSpeechTicketRetainsSelectedLanguage(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	repo := &usageBillingRepository{db: db}
-	mock.ExpectQuery("UPDATE speech_sessions SET state='active'.*RETURNING.*language").WithArgs("ticket").WillReturnRows(sqlmock.NewRows([]string{"id", "key", "user", "group", "model", "language"}).AddRow("session", 1, 2, 3, []byte("{}"), "en-US"))
-	session, e := repo.RedeemSpeechSession(context.Background(), "ticket")
+	mock.ExpectQuery("UPDATE speech_sessions SET state='active'.*RETURNING.*language").WithArgs("ticket", "session", "asr", "realtime").WillReturnRows(sqlmock.NewRows([]string{"id", "key", "user", "group", "model", "language"}).AddRow("session", 1, 2, 3, []byte("{}"), "en-US"))
+	session, e := repo.RedeemSpeechSession(context.Background(), "ticket", "session", "asr", "realtime")
 	if e != nil {
 		t.Fatal(e)
 	}

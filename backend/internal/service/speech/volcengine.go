@@ -139,11 +139,11 @@ func (v Volcengine) StartASR(ctx context.Context, m Model, c Credentials, langua
 				if finalized[id] {
 					continue
 				}
-				if e = emit(Segment{ID: id, StartMS: u.StartTime, EndMS: u.EndTime, Text: u.Text, Final: u.Definite}); e != nil {
+				if e = emit(Segment{ID: id, StartMS: u.StartTime, EndMS: u.EndTime, Text: u.Text, Final: u.Definite || m.EffectiveMode() == ModeSingle && packet[1]&2 != 0}); e != nil {
 					failure = e
 					return
 				}
-				if u.Definite {
+				if u.Definite || m.EffectiveMode() == ModeSingle && packet[1]&2 != 0 {
 					finalized[id] = true
 				}
 			}
@@ -238,7 +238,7 @@ func (v Volcengine) Synthesize(ctx context.Context, m Model, c Credentials, text
 			}
 		}
 		if event.Code == 20000000 {
-			if units <= 0 {
+			if units <= 0 && !m.DurationPricing() {
 				return 0, fmt.Errorf("VOLC_TTS_USAGE_MISSING")
 			}
 			return units, nil

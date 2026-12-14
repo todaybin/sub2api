@@ -2,6 +2,7 @@
 import {apiClient} from './client'
 export type SpeechProvider = 'aliyun' | 'volcengine'
 export type SpeechKind = 'asr' | 'tts'
+export type SpeechMode = 'realtime' | 'single'
 
 export interface SpeechAccount {
  id: number
@@ -27,10 +28,10 @@ export interface SpeechAccountInput {
 
 export interface SpeechModel {
  id:string;label:string;kind:SpeechKind;provider:SpeechProvider;accountId:number
- upstreamModel:string;resourceId:string;region:string;groups:number[];languages:string[];voices:string[]
- usdPerUnit:number|null;unit:'seconds'|'characters';version:string;enabled:boolean
+ mode?:SpeechMode;upstreamModel:string;resourceId:string;region:string;groups:number[];languages:string[];voices:string[]
+ usdPerUnit:number|null;pointsPerMinute?:number;minimumBillableSeconds?:number;unit:'seconds'|'characters';version:string;enabled:boolean
 }
-export interface SpeechBill {id:string;model:string;feature:string;priceVersion:string;state:string;createdAt:string;quantity:number;points:number;pending:number;uncertain?:number;billingState?:string}
+export interface SpeechBill {id:string;model:string;feature:string;priceVersion:string;state:string;createdAt:string;quantity:number;unit?:'seconds'|'characters';actualSeconds?:number;billableSeconds?:number;points:number;pending:number;uncertain?:number;billingState?:string}
 export interface SpeechReconciliationRow {id:string;sessionId:string;providerRequestId:string;provider:string;model:string;quantity:number;unit:string;updatedAt:string}
 export const speechAPI={
  async accounts(params: {page: number; provider?: SpeechProvider; kind?: SpeechKind; search?: string; active?: boolean}, signal?: AbortSignal) {

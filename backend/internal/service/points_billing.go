@@ -188,6 +188,14 @@ func (s *BillingCacheService) CheckMoneyEligibility(ctx context.Context, userID 
 }
 
 func (s *BillingCacheService) ReservePointsPayment(ctx context.Context, key *APIKey, estimate float64) (context.Context, func(), bool, error) {
+	return s.reservePointsPayment(ctx, key, estimate, false)
+}
+
+func (s *BillingCacheService) ReserveSpeechPointsPayment(ctx context.Context, key *APIKey, points float64) (context.Context, func(), bool, error) {
+	return s.reservePointsPayment(ctx, key, points, true)
+}
+
+func (s *BillingCacheService) reservePointsPayment(ctx context.Context, key *APIKey, estimate float64, direct bool) (context.Context, func(), bool, error) {
 	if !s.BillingEnabled() || key == nil || key.User == nil || key.Group == nil || !key.Group.AllowPointsBilling {
 		return ctx, func() {}, false, nil
 	}
@@ -196,7 +204,17 @@ func (s *BillingCacheService) ReservePointsPayment(ctx context.Context, key *API
 		return ctx, func() {}, false, ErrBillingServiceUnavailable
 	}
 	id := uuid.NewString()
-	rate, err := repo.ReservePoints(ctx, id, key.User.ID, key.ID, key.Group.ID, estimate)
+	reserve := repo.ReservePoints
+	if direct {
+		directRepo, supported := repo.(interface {
+			ReserveSpeechPoints(context.Context, string, int64, int64, int64, float64) (float64, error)
+		})
+		if !supported {
+			return ctx, func() {}, false, ErrBillingServiceUnavailable
+		}
+		reserve = directRepo.ReserveSpeechPoints
+	}
+	rate, err := reserve(ctx, id, key.User.ID, key.ID, key.Group.ID, estimate)
 	if err != nil {
 		return ctx, func() {}, false, err
 	}

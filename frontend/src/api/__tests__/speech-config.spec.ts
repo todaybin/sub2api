@@ -8,3 +8,18 @@ describe('语音目录配置',()=>{
  it('价格和供应商能力变更必须更新版本',()=>{const before=model(),m={...before,usdPerUnit:1};expect(validateSpeechModels([m],[before])?.key).toBe('configVersion');m.version='v2';expect(validateSpeechModels([m],[before])).toBeUndefined()})
  it('字节只允许当前接口真实自动识别能力',()=>{const m={...model(),provider:'volcengine' as const,resourceId:'resource'};expect(validateSpeechModels([m],[])?.key).toBe('configLanguage');m.languages=['auto'];expect(validateSpeechModels([m],[])).toBeUndefined()})
 })
+
+it('切换到分钟单价和修改最低秒数须使用新价格版本', () => {
+ const legacy = model()
+ const duration: SpeechModel = {...legacy, usdPerUnit:null, pointsPerMinute:12}
+ expect(validateSpeechModels([duration], [legacy])?.key).toBe('configVersion')
+ duration.version = 'v2'
+ expect(validateSpeechModels([duration], [legacy])).toBeUndefined()
+ const defaultMinimum = {...duration, minimumBillableSeconds:6}
+ expect(validateSpeechModels([defaultMinimum], [duration])).toBeUndefined()
+ const customMinimum = {...duration, minimumBillableSeconds:0}
+ expect(validateSpeechModels([customMinimum], [duration])?.key).toBe('configVersion')
+ customMinimum.version = 'v3'
+ expect(validateSpeechModels([customMinimum], [duration])).toBeUndefined()
+ expect(validateSpeechModels([{...duration, minimumBillableSeconds:-1}], [])?.key).toBe('configMinimum')
+})

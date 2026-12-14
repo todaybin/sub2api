@@ -85,3 +85,30 @@ func TestSpeechASRFixedLanguageRejectsBeforeProviderCall(t *testing.T) {
 		}
 	}
 }
+
+func TestSpeechDurationPoints(t *testing.T) {
+	price := 10.0
+	model := Model{PointsPerMinute: &price}
+	for _, tc := range []struct {
+		prior, seconds, want float64
+	}{
+		{0, 0, 0}, {0, 3, 1}, {0, 6, 1}, {0, 7, 1.16666667},
+		{0, 61, 10.16666667}, {60, 1, 0.16666667}, {3, 2, 0}, {3, 4, 0.16666667},
+	} {
+		got, err := model.DurationPoints(tc.prior, tc.seconds)
+		if err != nil || got != tc.want {
+			t.Errorf("prior=%v seconds=%v: got %v, want %v, err=%v", tc.prior, tc.seconds, got, tc.want, err)
+		}
+	}
+	var minimum int64 = 10
+	model.MinimumBillableSeconds = &minimum
+	got, err := model.DurationPoints(0, 3)
+	if err != nil || got != 1.66666667 {
+		t.Fatalf("minimum 10: got %v, err=%v", got, err)
+	}
+	minimum = 0
+	got, err = model.DurationPoints(0, 3)
+	if err != nil || got != 0.5 {
+		t.Fatalf("minimum 0: got %v, err=%v", got, err)
+	}
+}

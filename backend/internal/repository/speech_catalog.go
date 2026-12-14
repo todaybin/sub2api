@@ -4,8 +4,10 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 )
 
 func (r *usageBillingRepository) CompareSpeechModels(ctx context.Context, before, after string) error {
@@ -31,7 +33,7 @@ func (r *usageBillingRepository) CompareSpeechModels(ctx context.Context, before
 	return nil
 }
 func (r *usageBillingRepository) ListUserSpeech(ctx context.Context, user int64, cursor string) ([]map[string]any, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT s.id,s.model->>'id',s.model->>'kind',s.model->>'version',s.state,s.created_at,COALESCE(SUM(m.quantity),0),COALESCE(SUM(CASE WHEN m.state='settled' THEN m.points ELSE 0 END),0),COUNT(m.id) FILTER(WHERE m.state IN ('pending','ready')),COUNT(m.id) FILTER(WHERE m.supplier_state='unknown' OR m.supplier_state='inflight' AND m.updated_at<NOW()-INTERVAL '3 minutes'),COUNT(m.id) FILTER(WHERE m.state='settled'),COUNT(m.id) FILTER(WHERE m.state='released') FROM speech_sessions s LEFT JOIN speech_meter_segments m ON m.session_id=s.id WHERE s.user_id=$1 AND s.id>$2 GROUP BY s.id ORDER BY s.id LIMIT 51", user, cursor)
+	rows, err := r.db.QueryContext(ctx, "SELECT s.id,s.model->>'id',s.model->>'kind',s.model->>'version',s.state,s.created_at,s.model,COALESCE(SUM(m.quantity),0),COALESCE(SUM(CASE WHEN m.state='settled' THEN m.points ELSE 0 END),0),COUNT(m.id) FILTER(WHERE m.state IN ('pending','ready')),COUNT(m.id) FILTER(WHERE m.supplier_state='unknown' OR m.supplier_state='inflight' AND m.updated_at<NOW()-INTERVAL '3 minutes'),COUNT(m.id) FILTER(WHERE m.state='settled'),COUNT(m.id) FILTER(WHERE m.state='released'),COALESCE(SUM(m.quantity) FILTER(WHERE m.supplier_state='confirmed'),0) FROM speech_sessions s LEFT JOIN speech_meter_segments m ON m.session_id=s.id WHERE s.user_id=$1 AND s.id>$2 GROUP BY s.id ORDER BY s.id LIMIT 51", user, cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -40,9 +42,10 @@ func (r *usageBillingRepository) ListUserSpeech(ctx context.Context, user int64,
 	for rows.Next() {
 		var id, model, kind, version, state string
 		var created any
-		var quantity, points float64
+		var quantity, points, confirmed float64
+		var snapshot []byte
 		var pending, uncertain, settled, released int
-		if err = rows.Scan(&id, &model, &kind, &version, &state, &created, &quantity, &points, &pending, &uncertain, &settled, &released); err != nil {
+		if err = rows.Scan(&id, &model, &kind, &version, &state, &created, &snapshot, &quantity, &points, &pending, &uncertain, &settled, &released, &confirmed); err != nil {
 			return nil, err
 		}
 		billingState := "processing"
@@ -55,7 +58,17 @@ func (r *usageBillingRepository) ListUserSpeech(ctx context.Context, user int64,
 		} else if released > 0 {
 			billingState = "released"
 		}
-		out = append(out, map[string]any{"id": id, "model": model, "feature": kind, "priceVersion": version, "state": state, "createdAt": created, "quantity": quantity, "points": points, "pending": pending, "uncertain": uncertain, "billingState": billingState})
+		item := map[string]any{"id": id, "model": model, "feature": kind, "priceVersion": version, "state": state, "createdAt": created, "quantity": quantity, "points": points, "pending": pending, "uncertain": uncertain, "billingState": billingState}
+		var config speech.Model
+		if err := json.Unmarshal(snapshot, &config); err != nil {
+			return nil, fmt.Errorf("读取语音价格快照: %w", err)
+		}
+		item["unit"] = config.MeterUnit()
+		if config.DurationPricing() {
+			item["actualSeconds"] = quantity
+			item["billableSeconds"] = config.BillableSeconds(confirmed)
+		}
+		out = append(out, item)
 	}
 	return out, rows.Err()
 }

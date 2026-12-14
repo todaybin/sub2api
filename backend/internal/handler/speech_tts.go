@@ -3,35 +3,23 @@ package handler
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"github.com/Wei-Shaw/sub2api/internal/service"
+	"errors"
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 	"github.com/gin-gonic/gin"
 	"net/http"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
-	token := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if len(token) != 43 {
-		speechError(c, 401, "SPEECH_TICKET_INVALID")
+	session, store, key := h.redeemSpeechMode(c, "tts", speech.ModeSingle)
+	if session == nil {
 		return
 	}
-	store, err := h.gatewayService.SpeechStore()
-	if err != nil {
-		speechError(c, 503, "SPEECH_UNAVAILABLE")
-		return
-	}
-	hash := sha256.Sum256([]byte(token))
-	session, err := store.RedeemSpeechSession(c.Request.Context(), hex.EncodeToString(hash[:]))
-	if err != nil || session.ID != c.Param("id") || session.Model.Kind != "tts" {
-		speechError(c, 403, "SPEECH_TICKET_INVALID")
-		return
-	}
+	complete := false
+	defer func() { endSpeechMode(store, session.ID, complete) }()
+
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 96000)
 	var input struct {
 		Text  string `json:"text"`
@@ -53,11 +41,6 @@ func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
 		speechError(c, 400, "TTS_VOICE_INVALID")
 		return
 	}
-	key, err := h.speechSessionKey(c.Request.Context(), c, session)
-	if err != nil {
-		speechError(c, 403, "SPEECH_FORBIDDEN")
-		return
-	}
 	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
 	if err != nil {
 		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
@@ -70,86 +53,42 @@ func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
 	}
 	defer slots()
 	units, _ := speech.AliyunCharacters(input.Text)
-	estimate, _ := session.Model.Cost(float64(units))
-	var payment *service.PointsPayment
-	reservation := "free"
-	var releasePayment func()
-	if estimate > 0 {
-		if err = h.billingCacheService.CheckBillingEligibility(c.Request.Context(), key.User, key, key.Group, nil, ""); err != nil {
-			speechError(c, 402, "SPEECH_BILLING_LIMIT")
-			return
-		}
-		paymentCtx, release, selected, e := h.billingCacheService.ReservePointsPayment(c.Request.Context(), key, estimate)
-		if e != nil || !selected {
-			speechError(c, 402, "INSUFFICIENT_POINTS")
-			return
-		}
-		releasePayment = release
-		payment = service.PointsPaymentFromContext(paymentCtx)
-		reservation = payment.ID
-	}
-	meter := &service.SpeechMeterRecord{ID: session.ID + "_tts", SessionID: session.ID, ReservationID: reservation, Unit: "characters", State: "pending", SupplierState: "inflight", ProviderRequestID: speech.ProviderRequestID(session.ID + "_tts")}
-	defer func() {
-		if releasePayment != nil {
-			if meter.SupplierState == "inflight" || meter.SupplierState == "unknown" || (meter.Quantity > 0 && err != nil) {
-				payment.StopRenewal()
-			} else {
-				releasePayment()
-			}
-		}
-	}()
-	if err = store.PutSpeechMeter(c.Request.Context(), meter); err != nil {
-		// 写入结果未知时同样保留预扣，由数据库恢复任务核对。
-		speechError(c, 503, "SPEECH_STORAGE_UNAVAILABLE")
-		return
-	}
 	c.Header("Content-Type", "audio/pcm")
 	c.Header("Cache-Control", "no-store")
 	c.Header("Trailer", "X-Speech-State")
 	c.Header("X-Speech-Sample-Rate", "16000")
-	ctx, cancel := context.WithTimeout(speech.WithProviderRequestID(context.WithoutCancel(c.Request.Context()), meter.ProviderRequestID), 110*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 110*time.Second)
 	defer cancel()
-	quantity, err := adapter.Synthesize(ctx, session.Model, credentials, input.Text, input.Voice, speechSynthesisSink(c.Request.Context(), func(data []byte) error {
-		if _, e := c.Writer.Write(data); e != nil {
-			return e
-		}
-		c.Writer.Flush()
-		return nil
-	}))
-	cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-	defer done()
+	err = h.runSpeechMeterWithContext(c.Request.Context(), ctx, store, session, key, speechSynthesisEstimate(session.Model, units), func(ctx context.Context) (float64, error) {
+		output := speechSynthesisSink(c.Request.Context(), func(data []byte) error {
+			if _, err := c.Writer.Write(data); err != nil {
+				return err
+			}
+			c.Writer.Flush()
+			return nil
+		})
+		var bytes int64
+		quantity, err := adapter.Synthesize(ctx, session.Model, credentials, input.Text, input.Voice, func(data []byte) error {
+			bytes += int64(len(data))
+			return output(data)
+		})
+		return speechSynthesisUsage(session.Model, bytes, quantity, err)
+	})
+	complete = err == nil
 	state := "interrupted"
-	if err != nil {
-		meter.SupplierState = "unknown"
-		_ = store.PutSpeechMeter(cleanup, meter)
+	if complete {
+		state = "completed"
 	}
-	if err == nil {
-		meter.SupplierState = "confirmed"
-		meter.Quantity = float64(quantity)
-		// 先保存供应商确认用量，结算暂不可用时恢复器仍能继续。
-		if err = store.PutSpeechMeter(cleanup, meter); err != nil {
-			meter.SupplierState = "unknown"
-			_ = store.EndSpeechSession(cleanup, session.ID, state)
-			c.Header("X-Speech-State", state)
-			return
-		}
-		cost, _ := session.Model.Cost(meter.Quantity)
-		if payment == nil {
-			meter.State = "settled"
-			err = store.PutSpeechMeter(cleanup, meter)
-		} else {
-			meter.Points = service.PointsCost(cost, payment.Rate)
-			cmd := &service.UsageBillingCommand{RequestID: meter.ID, APIKeyID: key.ID, UserID: key.User.ID, AccountID: session.Model.AccountID, Model: session.Model.ID, BillingType: service.BillingTypePoints, MediaType: "audio", PointsReservationID: payment.ID, PointsGroupID: key.Group.ID, PointsPerUSD: payment.Rate, PointsCostUSD: cost, APIKeyQuotaCost: cost, APIKeyRateLimitCost: cost}
-			err = h.gatewayService.SpeechSettle(cleanup, meter, cmd)
-		}
-		if err == nil {
-			state = "completed"
-		}
-	}
-	_ = store.EndSpeechSession(cleanup, session.ID, state)
 	c.Header("X-Speech-State", state)
-	if err != nil && !c.Writer.Written() {
-		speechError(c, 502, "SPEECH_SYNTHESIS_FAILED")
+	if !c.Writer.Written() {
+		c.Writer.Header().Del("Content-Type")
+		if errors.Is(err, errSpeechFunds) {
+			speechError(c, 402, "INSUFFICIENT_POINTS")
+		} else if err != nil {
+			speechError(c, 502, "SPEECH_SYNTHESIS_FAILED")
+		} else {
+			c.Status(http.StatusNoContent)
+		}
 	}
 }
 

@@ -42,6 +42,7 @@ type UsageBillingCommand struct {
 	PointsGroupID       int64
 	PointsPerUSD        float64
 	PointsCostUSD       float64
+	SpeechPoints        *float64 `json:",omitempty"`
 	PointsQuotaPlatform string
 	SubscriptionCost    float64
 	APIKeyQuotaCost     float64
@@ -146,6 +147,9 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	}
 	if c.PointsReservationID != "" {
 		raw += fmt.Sprintf("|points:%d:%0.8f:%0.8f", c.PointsGroupID, c.PointsPerUSD, c.PointsCostUSD)
+	}
+	if c.SpeechPoints != nil {
+		raw += fmt.Sprintf("|speech-points:%0.8f", *c.SpeechPoints)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

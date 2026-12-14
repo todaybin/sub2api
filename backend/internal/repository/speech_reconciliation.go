@@ -90,16 +90,31 @@ func (r *usageBillingRepository) ReconcileSpeech(ctx context.Context, id string,
 			_, e = tx.ExecContext(ctx, "WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' RETURNING user_id,amount) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id", reservation)
 		}
 	} else {
-		cost, err := model.Cost(in.Quantity)
-		if err != nil {
-			return err
-		}
 		if reservation == "free" {
+			if model.DurationPricing() {
+				prior, err := priorSpeechSeconds(ctx, tx, meter.SessionID, id)
+				if err != nil {
+					return err
+				}
+				points, err := model.DurationPoints(prior, meter.Quantity)
+				if err != nil || points > 0 {
+					return fmt.Errorf("SPEECH_RECONCILIATION_QUANTITY_INVALID")
+				}
+			}
 			_, e = tx.ExecContext(ctx, "UPDATE speech_meter_segments SET state='settled',supplier_state='confirmed',quantity=$2,updated_at=NOW() WHERE id=$1", id, in.Quantity)
 		} else {
-			meter.Points = service.PointsCost(cost, rate)
+			var prior float64
+			if model.DurationPricing() {
+				prior, e = priorSpeechSeconds(ctx, tx, meter.SessionID, id)
+				if e != nil {
+					return e
+				}
+			}
+			if err := meter.SetBillingCommand(model, key, user, group, rate, prior); err != nil {
+				return err
+			}
 			meter.State = "ready"
-			cmd := &service.UsageBillingCommand{RequestID: id, APIKeyID: key, UserID: user, AccountID: model.AccountID, Model: model.ID, BillingType: service.BillingTypePoints, MediaType: "audio", PointsReservationID: reservation, PointsGroupID: group, PointsPerUSD: rate, PointsCostUSD: cost, APIKeyQuotaCost: cost, APIKeyRateLimitCost: cost}
+			cmd := meter.Command
 			cmd.Normalize()
 			if e = preparePointsSettlementOn(ctx, tx, cmd); e != nil {
 				return e

@@ -77,6 +77,17 @@ func (r *userRepository) PointsAvailable(ctx context.Context, userID int64) (flo
 }
 
 func (r *userRepository) ReservePoints(ctx context.Context, id string, userID, keyID, groupID int64, estimate float64) (float64, error) {
+	return r.reservePoints(ctx, id, userID, keyID, groupID, estimate, nil)
+}
+
+func (r *userRepository) ReserveSpeechPoints(ctx context.Context, id string, userID, keyID, groupID int64, points float64) (float64, error) {
+	if points <= 0 || math.IsNaN(points) || math.IsInf(points, 0) {
+		return 0, service.ErrInsufficientPoints
+	}
+	return r.reservePoints(ctx, id, userID, keyID, groupID, 0, &points)
+}
+
+func (r *userRepository) reservePoints(ctx context.Context, id string, userID, keyID, groupID int64, estimate float64, directPoints *float64) (float64, error) {
 	tx, err := r.client.Tx(ctx)
 	if err != nil {
 		return 0, err
@@ -131,6 +142,9 @@ func (r *userRepository) ReservePoints(ctx context.Context, id string, userID, k
 		return 0, service.ErrBillingServiceUnavailable
 	}
 	amount := service.PointsCost(estimate, rate)
+	if directPoints != nil {
+		amount = *directPoints
+	}
 	// Unknown/free estimates still reserve the remaining positive credit. Admission
 	// permits the final request to overdraw; later concurrent requests use money.
 	if amount <= 0 {
@@ -357,6 +371,9 @@ func (r *usageBillingRepository) preparePointsSettlement(ctx context.Context, cm
 
 // 同一事务内冻结命令与语音计量，避免释放已消费的预扣。
 func preparePointsSettlementOn(ctx context.Context, db pointsSettlementSQL, cmd *service.UsageBillingCommand) error {
+	if cmd.SpeechPoints != nil && (cmd.MediaType != "audio" || *cmd.SpeechPoints < 0 || math.IsNaN(*cmd.SpeechPoints) || math.IsInf(*cmd.SpeechPoints, 0)) {
+		return service.ErrUsageBillingRequestConflict
+	}
 	if cmd.BalanceCost != 0 || cmd.SubscriptionCost != 0 || cmd.BillingType != service.BillingTypePoints || cmd.PointsCostUSD < 0 || math.IsNaN(cmd.PointsCostUSD) || math.IsInf(cmd.PointsCostUSD, 0) || cmd.PointsPerUSD <= 0 || math.IsNaN(cmd.PointsPerUSD) || math.IsInf(cmd.PointsPerUSD, 0) {
 		return service.ErrUsageBillingRequestConflict
 	}
@@ -397,6 +414,9 @@ func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillin
 		return service.ErrUsageBillingRequestConflict
 	}
 	points := service.PointsCost(cmd.PointsCostUSD, rate)
+	if cmd.SpeechPoints != nil {
+		points = *cmd.SpeechPoints
+	}
 	var balance float64
 	err = tx.QueryRowContext(ctx, `UPDATE users SET points_balance=points_balance-$1,points_reserved=points_reserved-$2,updated_at=NOW() WHERE id=$3 RETURNING points_balance`, points, amount, userID).Scan(&balance)
 	if err != nil {

@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -61,5 +62,31 @@ func TestSpeechSynthesisDisconnectStillCollectsProviderUsage(t *testing.T) {
 		if sends != want {
 			t.Fatalf("断连后重复写音频: %d", sends)
 		}
+	}
+}
+
+func TestSpeechSynthesisDurationUsesOutputSamples(t *testing.T) {
+	price := 10.0
+	model := speech.Model{Kind: "tts", PointsPerMinute: &price}
+	if got := speechSynthesisEstimate(model, 2000); got != 60 {
+		t.Fatalf("duration preauthorization: %v", got)
+	}
+	for _, tc := range []struct {
+		bytes int64
+		want  float64
+	}{
+		{0, 0}, {16, 0.0005}, {96000, 3}, {224000, 7},
+	} {
+		got, err := speechSynthesisUsage(model, tc.bytes, 999, nil)
+		if err != nil || got != tc.want {
+			t.Errorf("bytes=%d: got %v, want %v, err=%v", tc.bytes, got, tc.want, err)
+		}
+	}
+	if _, err := speechSynthesisUsage(model, 3, 999, nil); err == nil {
+		t.Fatal("accepted incomplete PCM sample")
+	}
+	model.PointsPerMinute = nil
+	if got, err := speechSynthesisUsage(model, 96000, 999, nil); err != nil || got != 999 {
+		t.Fatalf("legacy character pricing: got %v, err=%v", got, err)
 	}
 }

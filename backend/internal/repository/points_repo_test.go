@@ -148,3 +148,33 @@ func TestPointsAdjustment_TopUpRepaysDebtAtomically(t *testing.T) {
 	require.Equal(t, 30.0, change.New)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSpeechPointsSettlementUsesDirectDebit(t *testing.T) {
+	repo, mock := newRedeemAdjustmentRepoMock(t)
+	billing := &usageBillingRepository{db: repo.sql.(*sql.DB)}
+	points := 1.16666667
+	cmd := &service.UsageBillingCommand{
+		RequestID: "speech_0002", UserID: 7, APIKeyID: 8, MediaType: "audio",
+		PointsReservationID: "payment", PointsGroupID: 9, PointsPerUSD: 300,
+		PointsCostUSD: 0.00388889, SpeechPoints: &points, BillingType: service.BillingTypePoints,
+	}
+	mock.ExpectExec("UPDATE points_reservations SET command").WithArgs(sqlmock.AnyArg(), "payment", int64(7), int64(8), int64(9), 300.0).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectBegin()
+	mock.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+	mock.ExpectQuery("SELECT request_fingerprint.*FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
+	mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state"}).AddRow(7, 8, 9, 10, 300, "pending"))
+	mock.ExpectQuery("UPDATE users SET points_balance").WithArgs(points, 10.0, int64(7)).WillReturnRows(sqlmock.NewRows([]string{"points_balance"}).AddRow(98.83333333))
+	mock.ExpectQuery("INSERT INTO points_ledger.*RETURNING -amount").
+		WithArgs(int64(7), "payment", -points, 98.83333333, 0.00388889, 300.0, "speech_0002", int64(8)).
+		WillReturnRows(sqlmock.NewRows([]string{"points_cost"}).AddRow(points))
+	mock.ExpectExec("UPDATE points_reservations SET state='settled'").WithArgs("payment").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT session_id,unit,quantity FROM speech_meter_segments").WithArgs("speech_0002", "payment").WillReturnError(sql.ErrNoRows)
+	mock.ExpectExec("INSERT INTO auth_cache_invalidation_outbox").WithArgs(int64(8)).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+	result, err := billing.Apply(context.Background(), cmd)
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.NotNil(t, result.PointsCost)
+	require.Equal(t, points, *result.PointsCost)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

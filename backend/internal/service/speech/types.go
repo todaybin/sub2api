@@ -13,33 +13,70 @@ import (
 
 var ErrUnavailable = errors.New("SPEECH_UNAVAILABLE")
 
+const (
+	ModeRealtime = "realtime"
+	ModeSingle   = "single"
+)
+
 type Model struct {
-	ID            string   `json:"id"`
-	Label         string   `json:"label"`
-	Kind          string   `json:"kind"`
-	Provider      string   `json:"provider"`
-	AccountID     int64    `json:"accountId"`
-	UpstreamModel string   `json:"upstreamModel"`
-	ResourceID    string   `json:"resourceId"`
-	Region        string   `json:"region"`
-	Groups        []int64  `json:"groups"`
-	Languages     []string `json:"languages"`
-	Voices        []string `json:"voices"`
-	USDPerUnit    *float64 `json:"usdPerUnit"`
-	Unit          string   `json:"unit"`
-	Version       string   `json:"version"`
-	Enabled       bool     `json:"enabled"`
+	Mode                   string   `json:"mode,omitempty"`
+	ID                     string   `json:"id"`
+	Label                  string   `json:"label"`
+	Kind                   string   `json:"kind"`
+	Provider               string   `json:"provider"`
+	AccountID              int64    `json:"accountId"`
+	UpstreamModel          string   `json:"upstreamModel"`
+	ResourceID             string   `json:"resourceId"`
+	Region                 string   `json:"region"`
+	Groups                 []int64  `json:"groups"`
+	Languages              []string `json:"languages"`
+	Voices                 []string `json:"voices"`
+	PointsPerMinute        *float64 `json:"pointsPerMinute,omitempty"`
+	MinimumBillableSeconds *int64   `json:"minimumBillableSeconds,omitempty"`
+	USDPerUnit             *float64 `json:"usdPerUnit"`
+	Unit                   string   `json:"unit"`
+	Version                string   `json:"version"`
+	Enabled                bool     `json:"enabled"`
+}
+
+func (m Model) EffectiveMode() string {
+	if m.Mode != "" {
+		return m.Mode
+	}
+	if m.Kind == "asr" {
+		return ModeRealtime
+	}
+	return ModeSingle
 }
 
 func (m Model) Validate() error {
-	if m.ID == "" || len(m.ID) > 100 || m.Label == "" || len(m.Groups) == 0 || len(m.Groups) > 100 || m.AccountID <= 0 || m.Version == "" || m.USDPerUnit == nil || math.IsNaN(*m.USDPerUnit) || math.IsInf(*m.USDPerUnit, 0) || *m.USDPerUnit < 0 {
+	if mode := m.EffectiveMode(); mode != ModeRealtime && mode != ModeSingle {
+		return fmt.Errorf("语音服务模式无效")
+	}
+	if m.ID == "" || len(m.ID) > 100 || m.Label == "" || len(m.Groups) == 0 || len(m.Groups) > 100 || m.AccountID <= 0 || m.Version == "" {
 		return fmt.Errorf("语音服务价格或归属无效")
 	}
 	if m.Provider != "aliyun" && m.Provider != "volcengine" {
 		return fmt.Errorf("语音供应商无效")
 	}
-	if (m.Kind == "asr" && m.Unit != "seconds") || (m.Kind == "tts" && m.Unit != "characters") || (m.Kind != "asr" && m.Kind != "tts") {
+	if m.Unit != m.MeterUnit() || (m.Kind != "asr" && m.Kind != "tts") {
 		return fmt.Errorf("语音计价单位无效")
+	}
+	if m.DurationPricing() {
+		if m.USDPerUnit != nil || !validSpeechPrice(m.PointsPerMinute) ||
+			(m.MinimumBillableSeconds != nil && (*m.MinimumBillableSeconds < 0 || *m.MinimumBillableSeconds > 9007199254740991)) {
+			return fmt.Errorf("语音分钟积分价或最低计费时长无效")
+		}
+		price := decimal.NewFromFloat(*m.PointsPerMinute)
+		if !price.Equal(price.Round(8)) {
+			return fmt.Errorf("语音分钟积分价最多支持 8 位小数")
+		}
+		// 两小时为现有实时识别会话的最大用量，也覆盖合成输出上限。
+		if _, err := m.DurationPoints(0, 7200); err != nil {
+			return fmt.Errorf("语音最低计费金额超出范围")
+		}
+	} else if m.MinimumBillableSeconds != nil || !validSpeechPrice(m.USDPerUnit) {
+		return fmt.Errorf("语音服务单价无效")
 	}
 	if m.Provider == "volcengine" && m.ResourceID == "" {
 		return fmt.Errorf("火山语音必须配置资源 ID")
@@ -119,8 +156,61 @@ func (m Model) Allows(group int64) bool {
 	}
 	return false
 }
+
+const DefaultMinimumBillableSeconds = 6
+
+func validSpeechPrice(value *float64) bool {
+	return value != nil && *value >= 0 && !math.IsNaN(*value) && !math.IsInf(*value, 0)
+}
+
+func (m Model) DurationPricing() bool { return m.PointsPerMinute != nil }
+
+func (m Model) MinimumSeconds() int64 {
+	if m.MinimumBillableSeconds == nil {
+		return DefaultMinimumBillableSeconds
+	}
+	return *m.MinimumBillableSeconds
+}
+
+func (m Model) MeterUnit() string {
+	if m.DurationPricing() || m.Kind == "asr" {
+		return "seconds"
+	}
+	return "characters"
+}
+
+func (m Model) BillableSeconds(seconds float64) float64 {
+	if seconds <= 0 {
+		return 0
+	}
+	return max(seconds, float64(m.MinimumSeconds()))
+}
+
+// DurationPoints 返回累计应扣额的差额，同一会话只应用一次最低时长。
+func (m Model) DurationPoints(prior, seconds float64) (float64, error) {
+	if !validSpeechPrice(m.PointsPerMinute) || prior < 0 || seconds < 0 ||
+		math.IsNaN(prior+seconds) || math.IsInf(prior+seconds, 0) {
+		return 0, ErrUnavailable
+	}
+	price := decimal.NewFromFloat(*m.PointsPerMinute)
+	minimum := decimal.NewFromInt(m.MinimumSeconds())
+	total := func(duration decimal.Decimal) decimal.Decimal {
+		if !duration.IsPositive() {
+			return decimal.Zero
+		}
+		return decimal.Max(duration, minimum).Mul(price).DivRound(decimal.NewFromInt(60), 8)
+	}
+	previous := decimal.NewFromFloat(prior).Round(8)
+	amount := total(previous.Add(decimal.NewFromFloat(seconds).Round(8))).Sub(total(previous))
+	if amount.GreaterThanOrEqual(decimal.New(1, 12)) {
+		return 0, ErrUnavailable
+	}
+	value, _ := amount.Float64()
+	return value, nil
+}
+
 func (m Model) Cost(quantity float64) (float64, error) {
-	if m.Validate() != nil || quantity < 0 || math.IsNaN(quantity) || math.IsInf(quantity, 0) {
+	if m.DurationPricing() || m.Validate() != nil || quantity < 0 || math.IsNaN(quantity) || math.IsInf(quantity, 0) {
 		return 0, ErrUnavailable
 	}
 	value, _ := decimal.NewFromFloat(quantity).Mul(decimal.NewFromFloat(*m.USDPerUnit)).Round(8).Float64()
