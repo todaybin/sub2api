@@ -132,7 +132,7 @@ func integrationReasoningFallback(platform, model, endpoint string, codexRoute b
 			}
 		}
 	case PlatformZhipu:
-		if isGLM53Model(model) {
+		if isGLMThreeTierForcedThinkingModel(model) {
 			levels = []string{"low", "high", "max"}
 			defaultEffort = "max"
 		}
