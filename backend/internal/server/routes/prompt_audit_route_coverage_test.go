@@ -60,6 +60,7 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/v1/speech/sessions/:id/transcription": "录音识别仅返回转写结果，语音路径只保存账务元数据",
 		"/stt":                                  "speech transcription is not a text-generation prompt",
 		"/custom-voices":                        "voice profile management has no model prompt",
+		"/files":                                "temporary MP4 staging upload only; prompt inspection occurs on the referencing model request",
 	}
 
 	unclassified := make([]string, 0)

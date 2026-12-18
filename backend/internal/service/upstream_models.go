@@ -1007,6 +1007,7 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 			return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
 		}
 	}
+	models = s.appendClineRecommendedModels(req, account, models)
 
 	return models, body, req, nil
 }

@@ -119,6 +119,10 @@ const (
 	// credentials["openai_capabilities"] 配置集。仅用于生图意图的 /v1/responses
 	// 调度，避免把请求调度到会在 forward 阶段被降级为 Chat Completions 的账号（#4417）。
 	OpenAIEndpointCapabilityResponses OpenAIEndpointCapability = "responses"
+	// OpenAIEndpointCapabilityCodexVideoRead 要求直连 OpenAI OAuth 凭据（具备 chatgpt_account_id，
+	// 排除 PAT / Agent Identity / 透传 / 影子账号）或显式开启 codex_video_read_bridge 且支持
+	// Responses API 的 OpenAI API Key 账号，用于服务端 video_read 桥接/中继。
+	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 )
 
 const openAIEndpointCapabilitiesCredentialKey = "openai_capabilities"
@@ -2219,6 +2223,36 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			a.Type == AccountTypeOAuth &&
 			!a.IsOpenAIPersonalAccessToken() &&
 			!a.IsOpenAIAgentIdentity()
+	case OpenAIEndpointCapabilityCodexVideoRead:
+		if a.Platform != PlatformOpenAI || a.IsShadow() {
+			return false
+		}
+		switch a.Type {
+		case AccountTypeOAuth:
+			if a.IsOpenAIPersonalAccessToken() ||
+				a.IsOpenAIAgentIdentity() ||
+				a.IsOpenAIPassthroughEnabled() ||
+				strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+				return false
+			}
+			if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {
+				return false
+			}
+		case AccountTypeAPIKey:
+			// API Key 账号的上游可能是普通 OpenAI 兼容网关而非 OAuth 桥接上游，
+			// 必须由管理员在账号级显式开启 codex_video_read_bridge=true 才参与调度，
+			// 且上游必须支持 Responses API。
+			override := a.CodexVideoReadBridgeOverride()
+			if override == nil || !*override {
+				return false
+			}
+			if !openai_compat.ShouldUseResponsesAPI(a.Extra) {
+				return false
+			}
+		default:
+			return false
+		}
+		capability = OpenAIEndpointCapabilityChatCompletions
 	case OpenAIEndpointCapabilityResponses:
 		// Responses 支持状态由 accounts.extra 的自动探测标记决定，而非
 		// credentials 能力集。已探测确认不支持 /v1/responses 的 APIKey 上游

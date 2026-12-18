@@ -430,7 +430,8 @@ func (s *GatewayService) estimateSmartPrice(ctx context.Context, key *APIKey, re
 	if s.billingService == nil && (openAI == nil || !a.IsOpenAICompatible() || openAI.billingService == nil) {
 		return math.Inf(1)
 	}
-	rate, _ := s.inflightEstimateDeps().rates(ctx, key)
+	pricingAt := inflightPricingAt(ctx)
+	rate, _ := s.inflightEstimateDeps().rates(ctx, key, pricingAt)
 	model := req.Model
 	mapping := ChannelMappingResult{}
 	if openAI != nil && a.IsOpenAICompatible() {
@@ -455,8 +456,7 @@ func (s *GatewayService) estimateSmartPrice(ctx context.Context, key *APIKey, re
 	input, output := tokenCounts(inflightReservationCfg(s.cfg), len(req.Body), maxTokens)
 	if openAI != nil && a.IsOpenAICompatible() {
 		base := openAI.ResolveUserGroupRateMultiplier(ctx, key.UserID, key.Group.ID, key.Group.RateMultiplier)
-		at := time.Now()
-		text, image := computePeakAwareMultipliers(key, base, at)
+		text, image := computePeakAwareMultipliers(key, base, pricingAt)
 		effort := gjson.GetBytes(req.Body, "reasoning.effort").String()
 		if effort == "" {
 			effort = gjson.GetBytes(req.Body, "reasoning_effort").String()
@@ -493,7 +493,7 @@ func (s *GatewayService) estimateSmartPrice(ctx context.Context, key *APIKey, re
 			tier = ""
 		}
 		models := openAI.filterCNProviderBillingModelCandidates(ctx, a, key, usageBillingModelCandidates(model, mapping.MappedModel, req.Model, a.GetMappedModel(upstream), upstream))
-		cost, err := openAI.calculateOpenAIRecordUsageCost(ctx, result, key, models, text, image, resolveVideoRateMultiplier(key, base), base, UsageTokens{InputTokens: input, OutputTokens: output}, tier, openAILongContextBillingGate(a), openAISubscriptionLongContextExempt(a, result), at)
+		cost, err := openAI.calculateOpenAIRecordUsageCost(ctx, result, key, models, text, image, resolveVideoRateMultiplier(key, base), base, UsageTokens{InputTokens: input, OutputTokens: output}, tier, openAILongContextBillingGate(a), openAISubscriptionLongContextExempt(a, result), pricingAt)
 		if err != nil || cost == nil || math.IsNaN(cost.ActualCost) || cost.ActualCost < 0 {
 			return math.Inf(1)
 		}
@@ -510,7 +510,7 @@ func (s *GatewayService) estimateSmartPrice(ctx context.Context, key *APIKey, re
 
 	cost, err := s.billingService.CalculateTokenCostForRequest(TokenCostRequest{
 		Ctx: ctx, Model: model, Group: key.Group, Tokens: UsageTokens{InputTokens: input, OutputTokens: output}, RateMultiplier: rate,
-		PricingAt: time.Now(), ServiceTier: gjson.GetBytes(req.Body, "service_tier").String(),
+		PricingAt: pricingAt, ServiceTier: gjson.GetBytes(req.Body, "service_tier").String(),
 		ReasoningEffort: effort, Resolver: s.resolver,
 	})
 	if err != nil || cost == nil || math.IsNaN(cost.ActualCost) || cost.ActualCost < 0 {
