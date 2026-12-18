@@ -120,7 +120,12 @@ func (s *SettingService) SetSpeechModels(ctx context.Context, models []speech.Mo
 	return s.settingRepo.Set(ctx, speechSettingsKey, string(raw))
 }
 func (s *OpenAIGatewayService) SpeechStore() (SpeechStore, error) {
-	store, ok := s.usageBillingRepo.(SpeechStore)
+	repo := s.usageBillingRepo
+	// 生产环境通过账务通道合并扣费，语音记录由底层仓储直接处理。
+	if lane, ok := repo.(*UsageBillingLaneCombiner); ok && lane != nil {
+		repo = lane.repo
+	}
+	store, ok := repo.(SpeechStore)
 	if !ok {
 		return nil, speech.ErrUnavailable
 	}

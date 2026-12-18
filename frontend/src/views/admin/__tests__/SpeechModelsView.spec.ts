@@ -7,6 +7,7 @@ vi.mock('@/api/speech',()=>({speechAPI:{config,save,reconciliation,reconcile,acc
 vi.mock('@/api/admin/groups',()=>({getAll}))
 vi.mock('vue-router',()=>({onBeforeRouteLeave:vi.fn()}))
 vi.mock('@/components/layout/AppLayout.vue',()=>({default:{template:'<slot/>'}}))
+vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))
 vi.mock('vue-i18n',()=>({useI18n:()=>({t:(v:string)=>v})}))
 const mountView = () => mount(SpeechModelsView, {global: {stubs: {Teleport: true}}})
 const account = {id: 7, name: '火山测试账号', provider: 'volcengine', kinds: ['asr', 'tts'], status: 'active', version: 'v1'}
@@ -69,13 +70,23 @@ test('语音账号页签切换供应商凭据并在新增后刷新列表', async
   const form = wrapper.get('#speech-account-form')
   const credentialNames = () => form.findAll('input[type="password"]').map(input => input.attributes('name'))
   expect(credentialNames()).toEqual(['app_key','access_key_id','access_key_secret'])
+  const credentialLinks = () => form.findAll('a').map(link => link.attributes('href'))
+  expect(credentialLinks()).toEqual([
+    'https://nls-portal.console.aliyun.com/applist',
+    'https://ram.console.aliyun.com/users',
+  ])
   await form.get('input[name="app_key"]').setValue('discard-on-switch')
   await form.get('select').setValue('tts')
   expect(credentialNames()).toEqual(['api_key'])
   expect(form.find('input[name="workspace_id"]').exists()).toBe(true)
+  expect(credentialLinks()).toEqual([
+    'https://bailian.console.aliyun.com/cn-beijing/settings/api-key',
+    'https://bailian.console.aliyun.com/settings/workspace',
+  ])
   await form.get('input[name="api_key"]').setValue('dashscope-test')
   await form.findAll('button').find(button => button.text() === 'speech.volcengine')!.trigger('click')
   expect(form.find('input[name="workspace_id"]').exists()).toBe(false)
+  expect(credentialLinks()).toEqual(['https://console.volcengine.com/speech/new/setting/apikeys?projectName=default'])
   expect((form.get('input[name="api_key"]').element as HTMLInputElement).value).toBe('')
   await form.get('input:not([type])').setValue(account.name)
   await form.get('input[name="api_key"]').setValue('fixture-api-key')
@@ -109,4 +120,63 @@ test('编辑失败保留输入并使用原幂等键重试，不回填已有密�
   await flushPromises()
   expect(saveAccount).toHaveBeenLastCalledWith(payload,key,account.id)
  } finally { wrapper.unmount() }
+})
+
+test('用量核对加载失败后可重试，空列表有独立提示', async () => {
+  reconciliation.mockReset().mockRejectedValueOnce(new Error('Service unavailable'))
+    .mockResolvedValueOnce({ items: [], nextCursor: '' })
+  const wrapper = mountView()
+  try {
+    await flushPromises()
+    expect(reconciliation).not.toHaveBeenCalled()
+    await wrapper.get('#speech-tab-reconciliation').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('#speech-panel-reconciliation')
+    expect(panel.get('[role="alert"]').text()).toBe('speech.reconciliationLoadFailed')
+    expect(panel.text()).not.toContain('speech.reconciliationEmpty')
+    await panel.findAll('button').find(button => button.text() === 'speech.reload')!.trigger('click')
+    await flushPromises()
+    expect(reconciliation).toHaveBeenCalledTimes(2)
+    expect(panel.get('table').text()).toContain('speech.reconciliationEmpty')
+    expect(panel.find('[role="alert"]').exists()).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+test('用量核对追加下一页，提交失败保留核对依据，成功后移除记录', async () => {
+  const row = {
+    id: 'meter-1', sessionId: 'session-1', provider: 'aliyun', model: 'speech-service',
+    providerRequestId: 'request-1', quantity: 7, unit: 'seconds', updatedAt: '2026-12-18T00:00:00Z',
+  }
+  const next = { ...row, id: 'meter-2', providerRequestId: 'request-2' }
+  reconciliation.mockReset()
+    .mockResolvedValueOnce({ items: [row], nextCursor: row.id })
+    .mockResolvedValueOnce({ items: [next], nextCursor: '' })
+    .mockResolvedValueOnce({ items: [next], nextCursor: '' })
+  reconcile.mockReset().mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce({ saved: true })
+  const wrapper = mountView()
+  try {
+    await wrapper.get('#speech-tab-reconciliation').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('#speech-panel-reconciliation')
+    expect(panel.get('table').text()).toContain('request-1')
+    expect(panel.get('table').text()).toContain('7 speech.seconds')
+    await panel.findAll('button').find(button => button.text() === 'speech.more')!.trigger('click')
+    await flushPromises()
+    expect(reconciliation).toHaveBeenLastCalledWith(row.id)
+    expect(panel.get('table').text()).toContain('request-2')
+    await panel.findAll('button').find(button => button.text() === 'speech.review')!.trigger('click')
+    const form = wrapper.get('#speech-reconciliation-form')
+    await form.get('select').setValue('released')
+    await form.get('input[name="evidence"]').setValue('bill-reference')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.get('[role="alert"]').text()).toBe('speech.reviewFailed')
+    expect((form.get('input[name="evidence"]').element as HTMLInputElement).value).toBe('bill-reference')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(reconcile).toHaveBeenLastCalledWith(row.id, { decision: 'released', quantity: 0, evidence: 'bill-reference' })
+    expect(wrapper.find('#speech-reconciliation-form').exists()).toBe(false)
+    expect(panel.get('table').text()).not.toContain('request-1')
+    expect(panel.get('table').text()).toContain('request-2')
+  } finally { wrapper.unmount() }
 })

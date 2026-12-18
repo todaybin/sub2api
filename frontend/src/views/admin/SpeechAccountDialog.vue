@@ -28,15 +28,31 @@
         </label>
         <div class="space-y-4">
           <p v-if="account" class="input-hint">{{ t('speech.keepCredentials') }}</p>
-          <label v-for="field in credentialFields" :key="field.key" class="block">
-            <span class="input-label">{{ t('speech.' + field.label) }}</span>
-            <input v-model.trim="credentials[field.key]" :name="field.key" type="password"
-              autocomplete="new-password" class="input" :required="!account" maxlength="1024" />
-          </label>
-          <label v-if="provider === 'aliyun' && kind === 'tts'" class="block">
-            <span class="input-label">{{ t('speech.workspaceId') }}</span>
-            <input v-model.trim="workspace" name="workspace_id" class="input" maxlength="80" pattern="[a-zA-Z0-9\-]+" />
-          </label>
+          <div v-for="field in credentialFields" :key="field.key">
+            <label class="block">
+              <span class="input-label">{{ t('speech.' + field.label) }}</span>
+              <input v-model.trim="credentials[field.key]" :name="field.key" type="password"
+                autocomplete="new-password" class="input" :required="!account" maxlength="1024"
+                :aria-describedby="field.help ? 'speech-help-' + field.key : undefined" />
+            </label>
+            <p v-if="field.help" :id="'speech-help-' + field.key" class="input-hint">
+              {{ t('speech.' + field.help.hint) }}
+              <a :href="field.help.url" target="_blank" rel="noopener noreferrer"
+                class="text-primary-600 underline hover:no-underline dark:text-primary-400">{{ t('speech.' + field.help.link) }}</a>
+            </p>
+          </div>
+          <div v-if="provider === 'aliyun' && kind === 'tts'">
+            <label class="block">
+              <span class="input-label">{{ t('speech.workspaceId') }}</span>
+              <input v-model.trim="workspace" name="workspace_id" class="input" maxlength="80"
+                pattern="[a-zA-Z0-9\-]+" aria-describedby="speech-help-workspace-id" />
+            </label>
+            <p id="speech-help-workspace-id" class="input-hint">
+              {{ t('speech.workspaceIdHint') }}
+              <a href="https://bailian.console.aliyun.com/settings/workspace" target="_blank" rel="noopener noreferrer"
+                class="text-primary-600 underline hover:no-underline dark:text-primary-400">{{ t('speech.workspaceIdLink') }}</a>
+            </p>
+          </div>
         </div>
       </fieldset>
       <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
@@ -67,10 +83,35 @@ const saving = ref(false)
 const error = ref('')
 let request: { payload: SpeechAccountInput; key: string } | undefined
 
-const credentialFields = computed(() => provider.value === 'aliyun' && kind.value === 'asr'
-  ? [{ key: 'app_key', label: 'appKey' }, { key: 'access_key_id', label: 'accessKeyId' },
-    { key: 'access_key_secret', label: 'accessKeySecret' }] as const
-  : [{ key: 'api_key', label: provider.value === 'aliyun' ? 'dashScopeKey' : 'apiKey' }] as const)
+const credentialFields = computed<{
+  key: keyof typeof credentials
+  label: string
+  help?: { hint: string; link: string; url: string }
+}[]>(() => {
+  if (provider.value === 'volcengine') {
+    return [{
+      key: 'api_key', label: 'apiKey',
+      help: { hint: 'volcengineApiKeyHint', link: 'volcengineApiKeyLink', url: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default' },
+    }]
+  }
+  if (kind.value === 'tts') {
+    return [{
+      key: 'api_key', label: 'dashScopeKey',
+      help: { hint: 'dashScopeKeyHint', link: 'dashScopeKeyLink', url: 'https://bailian.console.aliyun.com/cn-beijing/settings/api-key' },
+    }]
+  }
+  return [
+    {
+      key: 'app_key', label: 'appKey',
+      help: { hint: 'nlsAppKeyHint', link: 'nlsProjectsLink', url: 'https://nls-portal.console.aliyun.com/applist' },
+    },
+    {
+      key: 'access_key_id', label: 'accessKeyId',
+      help: { hint: 'nlsAccessKeyHint', link: 'nlsAccessKeyLink', url: 'https://ram.console.aliyun.com/users' },
+    },
+    { key: 'access_key_secret', label: 'accessKeySecret' },
+  ]
+})
 
 function clearCredentials() {
   Object.assign(credentials, { api_key: '', app_key: '', access_key_id: '', access_key_secret: '' })

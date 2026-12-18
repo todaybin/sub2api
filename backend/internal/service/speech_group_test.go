@@ -33,3 +33,27 @@ func TestSpeechBillingGroupScopesSmartKeyToAuthorizedPointsGroups(t *testing.T) 
 	model.Enabled = false
 	require.Nil(t, SpeechBillingGroup(key, model, 0))
 }
+
+type speechBillingStoreStub struct {
+	UsageBillingBatchRepository
+	SpeechStore
+	SpeechReconciliationStore
+}
+
+func TestSpeechStoreResolvesProductionBillingLane(t *testing.T) {
+	repo := &speechBillingStoreStub{}
+	for _, billing := range []UsageBillingRepository{
+		repo,
+		ProvideUsageBillingRepository(NewUsageBillingLaneCombiner(repo)),
+	} {
+		gateway := &OpenAIGatewayService{usageBillingRepo: billing}
+		store, err := gateway.SpeechStore()
+		require.NoError(t, err)
+		require.Same(t, repo, store)
+		require.Implements(t, (*SpeechReconciliationStore)(nil), store)
+	}
+	gateway := &OpenAIGatewayService{usageBillingRepo: NewUsageBillingLaneCombiner(nil)}
+	store, err := gateway.SpeechStore()
+	require.ErrorIs(t, err, speech.ErrUnavailable)
+	require.Nil(t, store)
+}
