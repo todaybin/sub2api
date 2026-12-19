@@ -168,6 +168,16 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, "user_repo_create"); err != nil {
 		return err
 	}
+	if userIn.SignupPointsGrant > 0 {
+		exec, err := r.userProfileIdentitySQL(txCtx)
+		if err != nil {
+			return err
+		}
+		_, err = exec.ExecContext(txCtx, `INSERT INTO points_ledger(user_id,operation_id,kind,amount,balance_after,notes) VALUES($1,$2,'adjustment',$3,$4,$5)`, created.ID, fmt.Sprintf("signup:%d", created.ID), userIn.SignupPointsGrant, userIn.PointsBalance, "新用户注册赠送积分")
+		if err != nil {
+			return fmt.Errorf("record signup points grant for user %d: %w", created.ID, err)
+		}
+	}
 
 	if ownedTx != nil {
 		if err := ownedTx.Commit(); err != nil {

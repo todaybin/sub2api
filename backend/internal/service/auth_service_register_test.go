@@ -638,6 +638,8 @@ func TestAuthService_Register_Success(t *testing.T) {
 	require.Equal(t, RoleUser, user.Role)
 	require.Equal(t, StatusActive, user.Status)
 	require.Equal(t, 3.5, user.Balance)
+	require.Equal(t, 500.0, user.PointsBalance)
+	require.Equal(t, 500.0, user.SignupPointsGrant)
 	require.Equal(t, 2, user.Concurrency)
 	require.Len(t, repo.created, 1)
 	require.True(t, user.CheckPassword("password"))

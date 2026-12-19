@@ -397,6 +397,7 @@ const baseSettingsResponse = {
   passkey_rp_id: "sub3.nebula-spaces.com",
   passkey_rp_origins: ["https://sub3.nebula-spaces.com"],
   default_balance: 0,
+  default_signup_points: 500,
   default_concurrency: 1,
   default_subscriptions: [],
   site_name: "Sub2API",
@@ -2106,6 +2107,26 @@ describe("admin SettingsView platform quota matrix", () => {
     getGroups.mockResolvedValue([]);
     listProxies.mockResolvedValue({ items: [] });
     getProviders.mockResolvedValue({ data: [] });
+  });
+
+  it("loads and saves the signup bonus in default user settings", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      default_signup_points: 275,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openUsersTab(wrapper);
+
+    const input = wrapper.get<HTMLInputElement>('[data-testid="default-signup-points"]');
+    expect(input.element.value).toBe("275");
+    await input.setValue("625");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ default_signup_points: 625 }),
+    );
   });
 
   it("从 baseSettings 加载默认平台配额数据并在 Users tab 渲染 6 平台行", async () => {

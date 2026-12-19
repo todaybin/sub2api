@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -21,7 +22,11 @@ func (s *authSourceDefaultsRepoStub) Get(ctx context.Context, key string) (*Sett
 }
 
 func (s *authSourceDefaultsRepoStub) GetValue(ctx context.Context, key string) (string, error) {
-	panic("unexpected GetValue call")
+	value, ok := s.values[key]
+	if !ok {
+		return "", errors.New("setting not found")
+	}
+	return value, nil
 }
 
 func (s *authSourceDefaultsRepoStub) Set(ctx context.Context, key, value string) error {
@@ -56,6 +61,15 @@ func (s *authSourceDefaultsRepoStub) GetAll(ctx context.Context) (map[string]str
 
 func (s *authSourceDefaultsRepoStub) Delete(ctx context.Context, key string) error {
 	panic("unexpected Delete call")
+}
+
+func TestSettingService_GetDefaultSignupPointsUses500DefaultAndConfiguredValue(t *testing.T) {
+	svc := NewSettingService(&authSourceDefaultsRepoStub{}, &config.Config{})
+	require.Equal(t, 500.0, svc.GetDefaultSignupPoints(context.Background()))
+
+	repo := &authSourceDefaultsRepoStub{values: map[string]string{SettingKeyDefaultSignupPoints: "125.5"}}
+	svc = NewSettingService(repo, &config.Config{})
+	require.Equal(t, 125.5, svc.GetDefaultSignupPoints(context.Background()))
 }
 
 func TestSettingService_GetAuthSourceDefaultSettings_ParsesValuesAndDefaults(t *testing.T) {

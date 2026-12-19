@@ -445,6 +445,8 @@ export default {
         description: 'Default values for new users',
         defaultBalance: 'Default Balance',
         defaultBalanceHint: 'Initial balance for new users',
+        defaultSignupPoints: 'Signup Bonus Points',
+        defaultSignupPointsHint: 'Points granted to newly registered users. Set to 0 to disable.',
         affiliateRebateRate: 'Affiliate Rebate Rate',
         affiliateRebateRateHint:
           'Rebate percentage credited to inviter after recharge (0-100%, e.g. 10 means 10%)',

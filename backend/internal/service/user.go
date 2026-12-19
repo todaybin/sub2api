@@ -7,25 +7,26 @@ import (
 )
 
 type User struct {
-	ID             int64
-	Email          string
-	Username       string
-	ExternalID     string
-	Notes          string
-	AvatarURL      string
-	AvatarSource   string
-	AvatarMIME     string
-	AvatarByteSize int
-	AvatarSHA256   string
-	PasswordHash   string
-	Role           string
-	PointsBalance  float64
-	PointsReserved float64
-	Balance        float64
-	FrozenBalance  float64
-	Concurrency    int
-	Status         string
-	AllowedGroups  []int64
+	ID                int64
+	Email             string
+	Username          string
+	ExternalID        string
+	Notes             string
+	AvatarURL         string
+	AvatarSource      string
+	AvatarMIME        string
+	AvatarByteSize    int
+	AvatarSHA256      string
+	PasswordHash      string
+	Role              string
+	PointsBalance     float64
+	PointsReserved    float64
+	SignupPointsGrant float64 // 非持久化字段，仅注册流程使用
+	Balance           float64
+	FrozenBalance     float64
+	Concurrency       int
+	Status            string
+	AllowedGroups     []int64
 	// RestrictPublicGroups narrows the public groups this user may bind to the
 	// ones listed in AllowedGroups. False keeps the default, where every public
 	// group is bindable.

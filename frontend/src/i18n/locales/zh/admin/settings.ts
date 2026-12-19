@@ -442,6 +442,8 @@ export default {
         description: '新用户的默认值',
         defaultBalance: '默认余额',
         defaultBalanceHint: '新用户的初始余额',
+        defaultSignupPoints: '注册赠送积分',
+        defaultSignupPointsHint: '新注册用户获得的初始积分，设置为 0 则不赠送',
         affiliateRebateRate: '邀请返利比例',
         affiliateRebateRateHint: '充值后返给邀请人的比例（0-100%，例如填写 10 表示返利 10%）',
         defaultConcurrency: '默认并发数',

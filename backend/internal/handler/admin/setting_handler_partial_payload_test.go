@@ -24,6 +24,7 @@ func TestUpdateSettingsPartialPayloadKeepsUnsentKeys(t *testing.T) {
 		service.SettingKeySMTPHost:         "smtp.example.com",
 		service.SettingKeySMTPFrom:         "noreply@example.com",
 		service.SettingKeyTurnstileEnabled: "true",
+		service.SettingKeyDefaultSignupPoints: "375",
 	})
 
 	rec := doUpdateSettings(t, h, map[string]any{"risk_control_enabled": true}, nil)
@@ -37,6 +38,7 @@ func TestUpdateSettingsPartialPayloadKeepsUnsentKeys(t *testing.T) {
 	require.Equal(t, "smtp.example.com", repo.values[service.SettingKeySMTPHost])
 	require.Equal(t, "noreply@example.com", repo.values[service.SettingKeySMTPFrom])
 	require.Equal(t, "true", repo.values[service.SettingKeyTurnstileEnabled])
+	require.Equal(t, "375.00000000", repo.values[service.SettingKeyDefaultSignupPoints])
 }
 
 // A full payload keeps whole-document semantics: fields explicitly set to their

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -13,6 +14,27 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+func TestUserRepositoryCreateGrantsSignupPointsAndWritesLedgerAtomically(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := newUserRepositoryWithSQL(client, integrationDB)
+	user := &service.User{Email: uuid.NewString() + "@example.com", PasswordHash: "hash", SignupPointsGrant: 500, PointsBalance: 500}
+	require.NoError(t, repo.Create(ctx, user))
+	loaded, err := repo.GetByID(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, 500.0, loaded.PointsBalance)
+	entries, total, err := repo.ListPointsLedger(ctx, user.ID, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, entries, 1)
+	require.Equal(t, 500.0, entries[0].Amount)
+	require.Equal(t, 500.0, entries[0].BalanceAfter)
+	require.Equal(t, "新用户注册赠送积分", entries[0].Notes)
+	var operationID string
+	require.NoError(t, integrationDB.QueryRow(`SELECT operation_id FROM points_ledger WHERE user_id=$1`, user.ID).Scan(&operationID))
+	require.Equal(t, fmt.Sprintf("signup:%d", user.ID), operationID)
+}
 
 func TestPointsBilling_FinalRequestDebtDedupRecoveryAndTopUp(t *testing.T) {
 	ctx := context.Background()

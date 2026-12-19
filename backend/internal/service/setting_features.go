@@ -311,6 +311,18 @@ func (s *SettingService) GetDefaultConcurrency(ctx context.Context) int {
 }
 
 // GetDefaultBalance 获取默认余额
+func (s *SettingService) GetDefaultSignupPoints(ctx context.Context) float64 {
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyDefaultSignupPoints)
+	if err != nil {
+		return 500
+	}
+	points, err := strconv.ParseFloat(value, 64)
+	if err != nil || points < 0 || points > 999999999999 || math.IsNaN(points) || math.IsInf(points, 0) {
+		return 500
+	}
+	return points
+}
+
 func (s *SettingService) GetDefaultBalance(ctx context.Context) float64 {
 	value, err := s.settingRepo.GetValue(ctx, SettingKeyDefaultBalance)
 	if err != nil {

@@ -167,6 +167,7 @@ type SystemSettings struct {
 
 	DefaultConcurrency           int
 	DefaultBalance               float64
+	DefaultSignupPoints          float64
 	RiskControlEnabled           bool
 	CyberSessionBlockEnabled     bool
 	CyberPolicyUserAllowlist     string
