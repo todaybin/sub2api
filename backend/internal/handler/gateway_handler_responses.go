@@ -227,6 +227,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	if groupPlatform == service.PlatformGemini && selectionSessionHash != "" {
 		selectionSessionHash = "gemini:" + selectionSessionHash
 	}
+	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, selectionSessionHash)
+	defer func() {
+		stickyGuard.RollbackIfUnserved(requestCtx, reqLog)
+	}()
 	// 记录下游归属，供 Gemini Responses previous_response_id 租户隔离及池委派 OpenAI 续链复用。
 	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, apiKey.ID)
 
@@ -242,9 +246,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id")
 			return
 		}
-		if h.rejectCompositePoolCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatResponses) {
-			return
-		}
+	}
+	if h.rejectGatewayCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatResponses) {
+		return
 	}
 	poolDenials := newCompositePoolPlatformDenials()
 
@@ -318,6 +322,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			}
 		}
 		account := selection.Account
+		stickyGuard.RecordSelection(schedAPIKey.GroupID, selection)
 		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.responsesSecurityAuditError) {
 			return
 		}
@@ -463,8 +468,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		account = latest
 		selection.Account = latest
 		if selection.ProfitGateActive() {
-			if err := h.gatewayService.BindStickySessionAfterProfitAdmission(admissionCtx, apiKey.GroupID, selectionSessionHash, account.ID); err != nil {
+			bound, err := h.gatewayService.BindStickySessionAfterProfitAdmissionStatus(admissionCtx, schedAPIKey.GroupID, selectionSessionHash, account.ID)
+			if err != nil {
 				reqLog.Warn("gateway.responses.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+			} else {
+				stickyGuard.RecordPostAdmissionBind(schedAPIKey.GroupID, bound, account.ID)
 			}
 		}
 		accountReleaseFunc = wrapReleaseOnDone(slotCtx, accountReleaseFunc)
@@ -555,7 +563,13 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			accountReleaseFunc()
 		}
 		if delegated {
-			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && delegatedResult == nil, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+		} else if service.GetOpsCyberPolicy(c) != nil {
+			quotaPlatformForCyber := service.QuotaPlatform(c.Request.Context(), apiKey)
+			if isPoolAttempt {
+				quotaPlatformForCyber = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
+			}
+			h.recordGatewayCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && result == nil, body, quotaPlatformForCyber, pricingAt, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
 		}
 
 		// 池委派 OpenAI 网关链的结果按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
@@ -595,6 +609,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
 			}
 			sessionID := service.ExtractClientSessionID(c)
+			cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 			stampForwardRequestedReasoningEffort(result, service.RequestedReasoningEffortFromContext(c.Request.Context()))
 			channelUsageFields := clientRequestedUsageFields(c, billingChannelMapping, reqModel, result.UpstreamModel)
 			h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
@@ -612,6 +627,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 					UserAgent:          userAgent,
 					IPAddress:          clientIP,
 					RequestPayloadHash: requestPayloadHash,
+					CyberBlocked:       cyberBlocked,
 					APIKeyService:      h.apiKeyService,
 					SessionID:          sessionID,
 					ChannelUsageFields: channelUsageFields,
@@ -635,6 +651,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				action := fs.HandleFailoverError(requestCtx, h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					if h.gatewayService.ShouldClearStickyAccount(account, schedReqModel) {
+						stickyGuard.MarkAccountCleared(schedAPIKey.GroupID, account.ID)
+					}
 					continue
 				case FailoverExhausted:
 					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
@@ -661,11 +680,23 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			// 委派链流中断与 OpenAI handler 同语义：上游已计量的部分 usage 照常入账（#5148）；
 			// failover 错误恒定 result=nil，不会重复计费。
 			if delegatedResult != nil {
+				stickyGuard.MarkServed()
 				submitDelegatedUsage()
 			} else if result != nil {
+				stickyGuard.MarkServed()
 				submitForwardUsage(result)
 			}
 			return
+		}
+
+		stickyGuard.MarkServed()
+		if stickyGuard.ShouldRefreshOnSuccess(schedAPIKey.GroupID, account.ID) {
+			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(requestCtx), 5*time.Second)
+			replaceable := stickyGuard.ReplaceableAccountIDs(schedAPIKey.GroupID, account.ID, nil)
+			if bindErr := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, schedAPIKey.GroupID, selectionSessionHash, account.ID, replaceable); bindErr != nil {
+				reqLog.Warn("gateway.responses.bind_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Error(bindErr))
+			}
+			cancelBind()
 		}
 
 		// 6. Record usage
