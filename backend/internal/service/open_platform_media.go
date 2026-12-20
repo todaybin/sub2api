@@ -259,7 +259,7 @@ func (s *OpenAIGatewayService) pollOpenPlatformVideo(ctx context.Context, accoun
 	if err != nil {
 		return nil, "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("查询视频 %s 返回 HTTP %d", task.TaskID, resp.StatusCode)
 	}

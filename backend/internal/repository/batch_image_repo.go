@@ -59,8 +59,8 @@ func (r *batchImageRepository) GetBatchImageJobByBatchID(ctx context.Context, ba
 }
 
 func (r *batchImageRepository) GetBatchImageJobByIdempotencyKey(ctx context.Context, userID, apiKeyID int64, key string) (*service.BatchImageJob, error) {
-	args:=[]any{userID,apiKeyID,key}
-	filter:=service.OpenPlatformBatchOwnerFilter(ctx,&args)
+	args := []any{userID, apiKeyID, key}
+	filter := service.OpenPlatformBatchOwnerFilter(ctx, &args)
 	job, err := scanBatchImageJob(r.sql.QueryRowContext(ctx, batchImageJobSelectSQL+`
  WHERE user_id = $1 AND api_key_id = $2 AND idempotency_key = $3`+filter+`
  ORDER BY id DESC LIMIT 1`, args...))
@@ -71,8 +71,8 @@ func (r *batchImageRepository) GetBatchImageJobByIdempotencyKey(ctx context.Cont
 }
 
 func (r *batchImageRepository) GetBatchImageJobByBatchIDForOwner(ctx context.Context, userID, apiKeyID int64, batchID string) (*service.BatchImageJob, error) {
-	args:=[]any{batchID,userID,apiKeyID}
-	filter:=service.OpenPlatformBatchOwnerFilter(ctx,&args)
+	args := []any{batchID, userID, apiKeyID}
+	filter := service.OpenPlatformBatchOwnerFilter(ctx, &args)
 	job, err := scanBatchImageJob(r.sql.QueryRowContext(ctx, batchImageJobSelectSQL+`
  WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 AND user_deleted_at IS NULL`+filter, args...))
 	if err != nil {
@@ -688,8 +688,8 @@ WHERE batch_id = $1`, batchID, downloadedAt)
 }
 
 func (r *batchImageRepository) MarkBatchImageJobUserDeleted(ctx context.Context, userID, apiKeyID int64, batchID string, deletedAt time.Time) error {
-	args:=[]any{batchID,userID,apiKeyID,deletedAt}
-	filter:=service.OpenPlatformBatchOwnerFilter(ctx,&args)
+	args := []any{batchID, userID, apiKeyID, deletedAt}
+	filter := service.OpenPlatformBatchOwnerFilter(ctx, &args)
 	res, err := r.sql.ExecContext(ctx, `
 UPDATE batch_image_jobs
 SET user_deleted_at = CASE WHEN user_deleted_at IS NULL THEN $4 ELSE user_deleted_at END,
@@ -748,7 +748,13 @@ func (r *batchImageRepository) AppendBatchImageEvent(ctx context.Context, batchI
 
 func createBatchImageJobWithSQL(ctx context.Context, sqlq batchImageSQLExecutor, params service.CreateBatchImageJobParams) (*service.BatchImageJob, error) {
 	var scope any
-	if params.OpenPlatform != nil { raw,err:=json.Marshal(params.OpenPlatform); if err!=nil {return nil,err};scope=string(raw) }
+	if params.OpenPlatform != nil {
+		raw, err := json.Marshal(params.OpenPlatform)
+		if err != nil {
+			return nil, err
+		}
+		scope = string(raw)
+	}
 	return scanBatchImageJob(sqlq.QueryRowContext(ctx, `
 INSERT INTO batch_image_jobs (
     batch_id, user_id, api_key_id, account_id, provider, model, task_name, parent_batch_id, status,
@@ -871,7 +877,11 @@ func scanBatchImageJob(row rowScanner) (*service.BatchImageJob, error) {
 		return nil, err
 	}
 
-	if len(scope)>0 { if err:=json.Unmarshal(scope,&job.OpenPlatform);err!=nil{return nil,err} }
+	if len(scope) > 0 {
+		if err := json.Unmarshal(scope, &job.OpenPlatform); err != nil {
+			return nil, err
+		}
+	}
 	job.APIKeyID = batchImageNullInt64Ptr(apiKeyID)
 	job.AccountID = batchImageNullInt64Ptr(accountID)
 	job.ProviderJobName = batchImageNullStringPtr(providerJobName)

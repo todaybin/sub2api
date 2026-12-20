@@ -303,7 +303,7 @@ func (s *PaymentService) deliverOpenPlatformWebhook(ctx context.Context, job ope
 	if err != nil {
 		return "connection_failed"
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Sprintf("http_%d", resp.StatusCode)
 	}

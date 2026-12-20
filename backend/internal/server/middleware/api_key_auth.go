@@ -104,9 +104,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		var apiKey *service.APIKey
 		var err error
-		routingKey, appRequest := c.Get(openPlatformRouteKey)
+		routingKey, appRequest := openPlatformRoutingKey(c)
 		if appRequest {
-			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey.(int64))
+			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey)
 		} else {
 			apiKey, err = apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
 		}

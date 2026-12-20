@@ -13,6 +13,12 @@ import (
 
 const openPlatformRouteKey = "open_platform_route_key"
 
+func openPlatformRoutingKey(c *gin.Context) (int64, bool) {
+	value, _ := c.Get(openPlatformRouteKey)
+	id, ok := value.(int64)
+	return id, ok
+}
+
 func WithOpenPlatformGateway(base APIKeyAuthMiddleware, platform *service.OpenPlatform, keys *service.APIKeyService, subscriptions *service.SubscriptionService, cfg *config.Config) APIKeyAuthMiddleware {
 	if platform == nil {
 		return base

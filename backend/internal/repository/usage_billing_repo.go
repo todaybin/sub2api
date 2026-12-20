@@ -303,7 +303,9 @@ func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, am
 }
 
 func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"reserve")}
+	if cmd.OpenPlatform != nil {
+		return service.OpenPlatformBatchHold(ctx, tx, cmd, "reserve")
+	}
 	if cmd.HoldAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}
@@ -331,7 +333,9 @@ func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 }
 
 func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"capture")}
+	if cmd.OpenPlatform != nil {
+		return service.OpenPlatformBatchHold(ctx, tx, cmd, "capture")
+	}
 	if cmd.HoldAmount <= 0 && cmd.ActualAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}
@@ -364,7 +368,9 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 }
 
 func releaseUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"release")}
+	if cmd.OpenPlatform != nil {
+		return service.OpenPlatformBatchHold(ctx, tx, cmd, "release")
+	}
 	if cmd.HoldAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}

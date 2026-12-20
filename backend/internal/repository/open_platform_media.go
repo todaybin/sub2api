@@ -91,7 +91,7 @@ func (r *usageBillingRepository) FinishOpenPlatformVideo(ctx context.Context, id
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var reservationState string
 	// 与通用结算保持同样的锁顺序。
 	if err = tx.QueryRowContext(ctx, "SELECT state FROM points_reservations WHERE id=$1 FOR UPDATE", id).Scan(&reservationState); err != nil {

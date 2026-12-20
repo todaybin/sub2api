@@ -63,8 +63,8 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 		var apiKey *service.APIKey
 		var err error
-		if routingKey, appRequest := c.Get(openPlatformRouteKey); appRequest {
-			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey.(int64))
+		if routingKey, appRequest := openPlatformRoutingKey(c); appRequest {
+			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey)
 		} else {
 			apiKey, err = apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
 		}

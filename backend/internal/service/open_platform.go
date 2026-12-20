@@ -47,16 +47,16 @@ var (
 )
 
 type OpenPlatformApplication struct {
-	ID             int64     `json:"id"`
-	OwnerID        int64     `json:"owner_id"`
-	Name           string    `json:"name"`
-	Purpose        string    `json:"purpose"`
-	Mode           string    `json:"mode"`
-	InferenceGroupID *int64 `json:"inference_group_id"`
-	InferenceKeyID *int64    `json:"inference_key_id"`
-	Status         string    `json:"status"`
-	ReviewReason   string    `json:"review_reason"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID               int64     `json:"id"`
+	OwnerID          int64     `json:"owner_id"`
+	Name             string    `json:"name"`
+	Purpose          string    `json:"purpose"`
+	Mode             string    `json:"mode"`
+	InferenceGroupID *int64    `json:"inference_group_id"`
+	InferenceKeyID   *int64    `json:"inference_key_id"`
+	Status           string    `json:"status"`
+	ReviewReason     string    `json:"review_reason"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 type OpenPlatformApplicationInput struct {
@@ -107,7 +107,7 @@ func openPlatformOne(ctx context.Context, db openPlatformSQL, query string, args
 	if err != nil {
 		return fmt.Errorf("查询开放平台资源: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("读取开放平台资源: %w", err)
@@ -122,7 +122,7 @@ func openPlatformList[T any](ctx context.Context, db openPlatformSQL, query stri
 	if err != nil {
 		return nil, fmt.Errorf("查询开放平台列表: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]T, 0)
 	for rows.Next() {
 		var item T
