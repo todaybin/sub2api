@@ -33,6 +33,7 @@ var (
 // request. Ownership fields are intentionally omitted from the public view.
 type ImageTaskRecord struct {
 	ExecutionUntil int64 `json:"execution_until,omitempty"`
+	OpenPlatform *OpenPlatformBillingScope `json:"open_platform,omitempty"`
 	// An upload claim is private. A reader sees processing until its owner
 	// publishes a terminal record. Never re-upload after a lost response.
 	UploadClaim string          `json:"upload_claim,omitempty"`
@@ -186,6 +187,9 @@ func (s *ImageTaskService) Create(ctx context.Context, owner ImageTaskOwner) (*I
 		CreatedAt:      now.Unix(),
 		ExpiresAt:      now.Add(s.ttl).Unix(),
 	}
+	if scope, ok := OpenPlatformBillingFromContext(ctx); ok {
+		task.OpenPlatform = &scope
+	}
 	if err := s.store.Save(ctx, task, s.ttl); err != nil {
 		return nil, ErrImageTaskUnavailable.WithCause(err)
 	}
@@ -203,7 +207,7 @@ func (s *ImageTaskService) Get(ctx context.Context, owner ImageTaskOwner, id str
 		}
 		return nil, ErrImageTaskUnavailable.WithCause(err)
 	}
-	if task.UserID != owner.UserID || task.APIKeyID != owner.APIKeyID {
+	if task.UserID != owner.UserID || task.APIKeyID != owner.APIKeyID || !openPlatformTaskOwner(ctx, task.OpenPlatform) {
 		// Do not reveal whether a random task ID exists for another caller.
 		return nil, ErrImageTaskNotFound
 	}
@@ -217,11 +221,17 @@ func (s *ImageTaskService) Get(ctx context.Context, owner ImageTaskOwner, id str
 		if err != nil {
 			return nil, imageTaskStoreError(err)
 		}
-		if task.UserID != owner.UserID || task.APIKeyID != owner.APIKeyID {
+		if task.UserID != owner.UserID || task.APIKeyID != owner.APIKeyID || !openPlatformTaskOwner(ctx, task.OpenPlatform) {
 			return nil, ErrImageTaskNotFound
 		}
 	}
 	return imageTaskToPublic(task), nil
+}
+
+func openPlatformTaskOwner(ctx context.Context, stored *OpenPlatformBillingScope) bool {
+	scope, ok := OpenPlatformBillingFromContext(ctx)
+	if stored == nil { return !ok }
+	return ok && stored.AppID == scope.AppID && stored.WalletID == scope.WalletID && stored.ExternalUserID == scope.ExternalUserID
 }
 
 func (task *ImageTaskRecord) expired() bool {

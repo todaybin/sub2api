@@ -883,12 +883,52 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 	return apiKey, nil
 }
 
+type openPlatformInferenceKeyRepository interface {
+	IsOpenPlatformInferenceKey(context.Context, string) (bool, error)
+}
+
+func (s *APIKeyService) checkOpenPlatformManagedKey(ctx context.Context, key string) error {
+	return checkOpenPlatformManagedKey(ctx, s.apiKeyRepo, key)
+}
+
+func (s *APIKeyService) GetUserVisibleByID(ctx context.Context, id int64) (*APIKey, error) {
+	key, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkOpenPlatformManagedKey(ctx, s.apiKeyRepo, key.Key); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func checkOpenPlatformManagedKey(ctx context.Context, repository APIKeyRepository, key string) error {
+	if len(key) != 68 || !strings.HasPrefix(key, "opa_") {
+		return nil
+	}
+	repo, ok := repository.(openPlatformInferenceKeyRepository)
+	if !ok {
+		return nil
+	}
+	managed, err := repo.IsOpenPlatformInferenceKey(ctx, key)
+	if err != nil {
+		return fmt.Errorf("查询应用路由密钥归属失败: %w", err)
+	}
+	if managed {
+		return ErrAPIKeyNotFound
+	}
+	return nil
+}
+
 // GetByKey 根据Key字符串获取API Key（用于认证）
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
 	// 非 UTF-8 的 key 不可能存在（生成和自定义的 key 都是 ASCII），且 Postgres 会以
 	// invalid byte sequence 拒绝该参数；直接按不存在处理，避免返回 500。
 	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
 		return nil, ErrAPIKeyNotFound
+	}
+	if err := s.checkOpenPlatformManagedKey(ctx, key); err != nil {
+		return nil, err
 	}
 	cacheKey := s.authCacheKey(key)
 
@@ -953,6 +993,10 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// 验证所有权
 	if apiKey.UserID != userID {
 		return nil, ErrInsufficientPerms
+	}
+
+	if err := s.checkOpenPlatformManagedKey(ctx, apiKey.Key); err != nil {
+		return nil, err
 	}
 
 	// 验证 IP 白名单格式
@@ -1190,6 +1234,10 @@ func (s *APIKeyService) Delete(ctx context.Context, id int64, userID int64) erro
 	// 验证当前用户是否为该 API Key 的所有者
 	if ownerID != userID {
 		return ErrInsufficientPerms
+	}
+
+	if err := s.checkOpenPlatformManagedKey(ctx, key); err != nil {
+		return err
 	}
 
 	// 事务内:写审计 + 软删除(tombstone)。

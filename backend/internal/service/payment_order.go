@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
+	if req.OpenPlatformOrder != nil {
+		if !slices.Contains(cfg.EnabledTypes, req.PaymentType) || methodCurrency != req.OpenPlatformOrder.pkg.Currency {
+			return nil, errOpenPlatformCheckoutUnsupported
+		}
+		feeRate = 0
+	}
 	orderAmount := req.Amount
 	limitAmount := req.Amount
 	bonusAmount := 0.0
@@ -89,6 +96,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if sel != nil {
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
+	if req.OpenPlatformOrder != nil && (selectedCurrency != methodCurrency || sel == nil) {
+		return nil, errOpenPlatformCheckoutUnsupported
+	}
 	if selectedCurrency != methodCurrency {
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 		if err != nil {
@@ -103,18 +113,31 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, err
 	}
 	if oauthResp != nil {
+		if req.OpenPlatformOrder != nil {
+			return nil, errOpenPlatformCheckoutUnsupported
+		}
 		return oauthResp, nil
 	}
 	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
 	if err != nil {
 		return nil, err
 	}
+	if req.OpenPlatformOrder != nil && sel.ProviderKey == payment.TypeWxpay {
+		return &CreateOrderResponse{OrderID: order.ID, Status: order.Status}, nil
+	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
-			SetStatus(OrderStatusFailed).
-			Save(ctx)
+		if req.OpenPlatformOrder == nil {
+			_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+				SetStatus(OrderStatusFailed).
+				Save(ctx)
+		}
 		return nil, err
+	}
+	if req.OpenPlatformOrder != nil {
+		if err := s.persistOpenPlatformCheckout(ctx, resp, sel); err != nil {
+			return nil, err
+		}
 	}
 	return resp, nil
 }
@@ -125,6 +148,10 @@ func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrder
 	case payment.OrderTypeBalance:
 		if cfg.BalanceDisabled {
 			return nil, infraerrors.Forbidden("BALANCE_PAYMENT_DISABLED", "balance recharge has been disabled")
+		}
+	case openPlatformOrderType:
+		if req.OpenPlatformOrder == nil {
+			return nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
 		}
 	case payment.OrderTypeSubscription:
 		return s.validateSubOrder(ctx, req)
@@ -165,6 +192,17 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if snapshot := req.OpenPlatformOrder; snapshot != nil {
+		var appID int64
+		if err := openPlatformOne(ctx, tx.Client(), "SELECT id FROM open_platform_applications WHERE id=$1 AND owner_id=$2 AND status='active' FOR UPDATE",
+			[]any{snapshot.appID, req.UserID}, &appID); err != nil {
+			return nil, err
+		}
+		if err := openPlatformOne(ctx, tx.Client(), "SELECT id FROM open_platform_recharge_packages WHERE id=$1 AND enabled AND name=$2 AND price=$3::numeric AND currency=$4 AND points=$5::numeric FOR SHARE",
+			[]any{snapshot.pkg.ID, snapshot.pkg.Name, snapshot.pkg.Price, snapshot.pkg.Currency, snapshot.pkg.Points}, &appID); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
 		return nil, err
 	}
@@ -223,6 +261,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	order, err := b.Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("create order: %w", err)
+	}
+	if snapshot := req.OpenPlatformOrder; snapshot != nil {
+		if err := s.insertOpenPlatformRecharge(ctx, tx.Client(), order, snapshot); err != nil {
+			return nil, err
+		}
 	}
 	code := fmt.Sprintf("PAY-%d-%d", order.ID, time.Now().UnixNano()%100000)
 	order, err = tx.PaymentOrder.UpdateOneID(order.ID).SetRechargeCode(code).Save(ctx)
@@ -289,6 +332,9 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 	}
 
 	if providerKey == payment.TypeWxpay {
+		if req.OpenPlatformOrder != nil {
+			snapshot["open_platform_checkout_deferred"] = true
+		}
 		if merchantAppID := paymentOrderSnapshotWxpayAppID(sel, req); merchantAppID != "" {
 			snapshot["merchant_app_id"] = merchantAppID
 		}
@@ -449,6 +495,12 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 	providerReturnURL, err := buildPaymentReturnURL(canonicalReturnURL, order.ID, outTradeNo, resumeToken)
 	if err != nil {
 		return nil, err
+	}
+	if order.OrderType == openPlatformOrderType {
+		providerReturnURL, err = s.openPlatformProviderReturnURL(ctx, order)
+		if err != nil {
+			return nil, err
+		}
 	}
 	providerReq := buildProviderCreatePaymentRequest(CreateOrderRequest{
 		PaymentType: req.PaymentType,

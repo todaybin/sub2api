@@ -81,7 +81,20 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 		h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Billing service unavailable")
 		return
 	}
-	if err := h.billingCacheService.CheckMoneyBillingEligibility(
+	requestCtx := c.Request.Context()
+	if _, app := service.OpenPlatformBillingFromContext(requestCtx); app {
+		billingCtx, done, err := h.gatewayService.ReserveOpenPlatformLive(requestCtx, apiKey, model)
+		if err != nil {
+			status, code, message, retryAfter := billingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.errorResponse(c, status, code, message)
+			return
+		}
+		defer done()
+		requestCtx = billingCtx
+	} else if err := h.billingCacheService.CheckMoneyBillingEligibility(
 		c.Request.Context(),
 		apiKey.User,
 		apiKey,
@@ -113,7 +126,7 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 	defer userRelease()
 
 	identity := liveCallIdentity(c, apiKey, subject.UserID, subscription)
-	liveCtx := service.WithAccountModerationHook(c.Request.Context(), func(accountID int64) error {
+	liveCtx := service.WithAccountModerationHook(requestCtx, func(accountID int64) error {
 		if d := checkSelectedAccountModeration(c, accountID); d != nil && !d.AllowNextStage {
 			return &accountModerationBlockedError{decision: d}
 		}

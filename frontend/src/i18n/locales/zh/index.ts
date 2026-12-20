@@ -9,9 +9,11 @@ import admin from './admin'
 import misc from './misc'
 
 import speech from './speech'
+import openPlatform from './openPlatform'
 
 export default {
   speech,
+  openPlatform,
   adminAccessKeys,
   mcp,
   ...landing,

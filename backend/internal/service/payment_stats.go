@@ -179,6 +179,14 @@ func roundAmount(amount float64) float64 {
 
 func (s *PaymentService) writeAuditLog(ctx context.Context, oid int64, action, op string, detail map[string]any) {
 	dj, _ := json.Marshal(detail)
+	if action == "RECHARGE_RETRY" {
+		_, err := s.entClient.ExecContext(ctx, `INSERT INTO payment_audit_logs(order_id,action,detail,operator,created_at)
+ VALUES($1,$2,$3,$4,now()) ON CONFLICT(order_id,action) DO NOTHING`, strconv.FormatInt(oid, 10), action, string(dj), op)
+		if err != nil {
+			slog.Error("audit log failed", "orderID", oid, "action", action, "error", err)
+		}
+		return
+	}
 	_, err := s.entClient.PaymentAuditLog.Create().SetOrderID(strconv.FormatInt(oid, 10)).SetAction(action).SetDetail(string(dj)).SetOperator(op).Save(ctx)
 	if err != nil {
 		slog.Error("audit log failed", "orderID", oid, "action", action, "error", err)

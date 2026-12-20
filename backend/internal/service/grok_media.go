@@ -663,6 +663,12 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	contentType string,
 ) (*OpenAIForwardResult, error) {
 	startTime := time.Now()
+	videoSubmitted := false
+	defer func() {
+		if !videoSubmitted {
+			s.releaseRejectedOpenPlatformVideo(ctx, endpoint)
+		}
+	}()
 	if account == nil {
 		return nil, fmt.Errorf("grok account is required")
 	}
@@ -738,6 +744,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		proxyURL = account.Proxy.URL()
 	}
 	upstreamStart := time.Now()
+	videoSubmitted = true
 	resp, err := s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 	if err != nil {
@@ -748,6 +755,9 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	requestIDHeader := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id"))
 	requestModel := requestInfo.Model
 	if resp.StatusCode >= 400 {
+		if openPlatformVideoRequestRejected(resp.StatusCode) {
+			videoSubmitted = false
+		}
 		return s.handleGrokMediaErrorResponse(ctx, resp, c, account, requestIDHeader, requestModel)
 	}
 
@@ -773,8 +783,16 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			grokMediaContentProxyURL(c, requestID),
 		)
 	}
-	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
+	if endpoint == GrokMediaEndpointVideosGenerations || endpoint == GrokMediaEndpointVideosEdits || endpoint == GrokMediaEndpointVideosExtensions {
+		if err := s.acceptOpenPlatformVideo(ctx, usage.ResponseID, GrokVideoPendingBilling{
+			Model: requestModel, BillingModel: requestModel, UpstreamModel: upstreamModel,
+			VideoResolution: requestInfo.Resolution, VideoDurationSeconds: requestInfo.DurationSeconds,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	resultModel := requestModel
 	resultBillingModel := requestModel
 	if endpoint == GrokMediaEndpointVideoStatus {

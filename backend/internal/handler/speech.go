@@ -130,9 +130,12 @@ func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 		speechError(c, 503, "SPEECH_STORAGE_UNAVAILABLE")
 		return
 	}
-	if _, err = h.billingCacheService.GetPointsAccount(c.Request.Context(), key.User.ID); err != nil {
-		speechError(c, 503, "SPEECH_BILLING_UNAVAILABLE")
-		return
+	_, application := service.OpenPlatformBillingFromContext(c.Request.Context())
+	if !application {
+		if _, err = h.billingCacheService.GetPointsAccount(c.Request.Context(), key.User.ID); err != nil {
+			speechError(c, 503, "SPEECH_BILLING_UNAVAILABLE")
+			return
+		}
 	}
 	token := make([]byte, 32)
 	if _, err = rand.Read(token); err != nil {
@@ -142,6 +145,9 @@ func (h *OpenAIGatewayHandler) SpeechCreate(c *gin.Context) {
 	ticket := base64.RawURLEncoding.EncodeToString(token)
 	hash := sha256.Sum256([]byte(ticket))
 	session := &service.SpeechSessionRecord{ID: uuid.NewString(), APIKeyID: key.ID, UserID: key.User.ID, GroupID: group.ID, RequestID: in.RequestID, Language: in.Language, TicketHash: hex.EncodeToString(hash[:]), Model: *chosen, ExpiresAt: time.Now().Add(time.Minute)}
+	if scope, ok := service.OpenPlatformBillingFromContext(c.Request.Context()); ok {
+		session.OpenPlatform = &scope
+	}
 	if err = store.CreateSpeechSession(c.Request.Context(), session); err != nil {
 		speechError(c, 409, "SPEECH_SESSION_CONFLICT")
 		return
@@ -419,6 +425,15 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 }
 
 func (h *OpenAIGatewayHandler) speechSessionKey(ctx context.Context, c *gin.Context, session *service.SpeechSessionRecord) (*service.APIKey, error) {
+	if session.OpenPlatform != nil {
+		store, err := h.gatewayService.SpeechStore()
+		if err != nil {
+			return nil, fmt.Errorf("SPEECH_STORAGE_UNAVAILABLE")
+		}
+		if _, err = store.GetSpeechSession(ctx, session.ID, session.APIKeyID); err != nil {
+			return nil, fmt.Errorf("SPEECH_FORBIDDEN")
+		}
+	}
 	key, err := h.apiKeyService.GetByID(ctx, session.APIKeyID)
 	if err != nil || !h.speechKeyAllowed(c, key) || key.User.ID != session.UserID {
 		return nil, fmt.Errorf("SPEECH_FORBIDDEN")

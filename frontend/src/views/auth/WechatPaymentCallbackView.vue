@@ -125,6 +125,11 @@ onMounted(async () => {
     return
   }
 
+  if (redirectURL.pathname === '/open-platform/checkout' && resumeToken) {
+    await router.replace({ path: redirectURL.pathname, query: Object.fromEntries(redirectURL.searchParams), hash: '#' + new URLSearchParams({ wechat_resume_token: resumeToken }) })
+    return
+  }
+
   const query: Record<string, string> = {
     ...Object.fromEntries(redirectURL.searchParams.entries()),
     wechat_resume: '1',

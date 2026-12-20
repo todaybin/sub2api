@@ -168,7 +168,7 @@ func (h *APIKeyHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	key, err := h.apiKeyService.GetByID(c.Request.Context(), keyID)
+	key, err := h.apiKeyService.GetUserVisibleByID(c.Request.Context(), keyID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

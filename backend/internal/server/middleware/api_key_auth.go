@@ -102,7 +102,14 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		// ── 2. 验证 Key 存在 ─────────────────────────────────────────
 
-		apiKey, err := apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		var apiKey *service.APIKey
+		var err error
+		routingKey, appRequest := c.Get(openPlatformRouteKey)
+		if appRequest {
+			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey.(int64))
+		} else {
+			apiKey, err = apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		}
 		if err != nil {
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				recordInvalidAuthFailure(c, apiKeyService)
@@ -120,6 +127,15 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			}
 			AbortWithError(c, 500, "INTERNAL_ERROR", "Failed to validate API key")
 			return
+		}
+
+		if appRequest {
+			scope, _ := service.OpenPlatformBillingFromContext(c.Request.Context())
+			if apiKey.UserID != scope.OwnerID || apiKey.RoutingMode != "single" || apiKey.Group == nil ||
+				!apiKey.Group.AllowPointsBilling || apiKey.Group.IsSubscriptionType() {
+				AbortWithError(c, http.StatusForbidden, "OPEN_PLATFORM_ROUTE_REQUIRED", "应用模型分组不可用")
+				return
+			}
 		}
 
 		// apiKey 已加载（含 User/Group）。即便后续因分组停用/Key 停用/用户停用/

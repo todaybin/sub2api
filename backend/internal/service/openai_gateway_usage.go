@@ -644,7 +644,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		return nil
 	}
 
+	mediaType,mediaMetadata:=openPlatformForwardMetadata(ctx,result)
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
+  MediaType:mediaType,MediaMetadata:mediaMetadata,
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,

@@ -1,6 +1,9 @@
 <template>
   <!-- Custom Home Content: Full Page Mode -->
   <div v-if="hasHomeContent" class="min-h-screen">
+    <nav class="border-b border-gray-200 px-4 py-3 dark:border-dark-800">
+      <router-link class="btn btn-secondary" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
+    </nav>
     <!-- iframe mode -->
     <iframe
       v-if="isHomeContentUrl"
@@ -30,6 +33,7 @@
         </div>
         <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
           <LocaleSwitcher />
+          <router-link class="btn btn-secondary btn-sm" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
           <a
             v-if="docUrl"
             :href="docUrl"
@@ -82,6 +86,7 @@
         >
           {{ isAuthenticated ? t('home.goToDashboard') : t('home.login') }}
         </router-link>
+        <p class="mt-4 text-sm text-gray-600 dark:text-dark-300">{{ t('openPlatform.homeDescription') }}</p>
       </div>
     </main>
 
@@ -115,7 +120,7 @@
     </div>
 
     <!-- Header -->
-    <header class="relative z-20 px-6 py-4">
+    <header class="relative z-20 px-4 py-4 sm:px-6">
       <nav class="mx-auto flex max-w-6xl items-center justify-between">
         <!-- Logo -->
         <div class="flex items-center">
@@ -129,6 +134,7 @@
           <!-- Language Switcher -->
           <LocaleSwitcher />
 
+          <router-link class="btn btn-secondary btn-sm" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
           <!-- Doc Link -->
           <a
             v-if="docUrl"
@@ -214,6 +220,8 @@
             <p class="mb-8 text-lg text-gray-600 dark:text-dark-300 md:text-xl">
               {{ siteSubtitle }}
             </p>
+
+            <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('openPlatform.homeDescription') }}</p>
 
             <!-- CTA Button -->
             <div>

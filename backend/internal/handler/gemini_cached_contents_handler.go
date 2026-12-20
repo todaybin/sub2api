@@ -149,7 +149,8 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 	}
 	// 显式缓存的输入费与存储费统一走余额，初步 token 预留也不能选择积分钱包。
 	billingAPIKey := apiKey
-	if apiKey.Group != nil && apiKey.Group.AllowPointsBilling {
+	_, appRequest := service.OpenPlatformBillingFromContext(c.Request.Context())
+	if !appRequest && apiKey.Group != nil && apiKey.Group.AllowPointsBilling {
 		moneyGroup := *apiKey.Group
 		moneyGroup.AllowPointsBilling = false
 		billingAPIKey = cloneAPIKeyWithGroup(apiKey, &moneyGroup)
@@ -294,8 +295,10 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 		if err != nil {
 			reqLog.Info("gemini.cached_content.storage_charge_rejected", zap.Float64("amount", amount), zap.Error(err))
 			h.cleanupGeminiCachedContentUpstream(reqLog, account, upstream.Name)
-			h.submitGeminiCachedContentUsage(c, apiKey, account, subscription, pricingAt,
-				service.GeminiCachedContentCreateUsageRequestID(publicID), modelName, mappedModel, int(tokens), 0, usageFields, body)
+			if !appRequest {
+				h.submitGeminiCachedContentUsage(c, apiKey, account, subscription, pricingAt,
+					service.GeminiCachedContentCreateUsageRequestID(publicID), modelName, mappedModel, int(tokens), 0, usageFields, body)
+			}
 			writeGeminiCachedContentBillingError(c, err)
 			return
 		}
@@ -749,6 +752,17 @@ func (h *GatewayHandler) cleanupGeminiCachedContentUpstream(reqLog *zap.Logger, 
 // 返回的 done 须在 handler 结束时调用；预留随计费任务交接，落库后释放。
 func (h *GatewayHandler) reserveGeminiCachedContentCharge(c *gin.Context, apiKey *service.APIKey, subscription *service.UserSubscription, amount float64) (func(), error) {
 	ctx := c.Request.Context()
+	if _, ok := service.OpenPlatformBillingFromContext(ctx); ok {
+		paymentCtx, done, selected, err := h.billingCacheService.ReservePointsPayment(ctx, apiKey, amount)
+		if err != nil {
+			return inflightNoop, err
+		}
+		if !selected {
+			return inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		c.Request = c.Request.WithContext(paymentCtx)
+		return done, nil
+	}
 	res, err := h.billingCacheService.ReserveFixedCharge(ctx, apiKey.User, apiKey, apiKey.Group, subscription, amount)
 	if err != nil {
 		return inflightNoop, err

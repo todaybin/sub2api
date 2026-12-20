@@ -31,6 +31,8 @@ func newAPIKeyRepoSQLite(t *testing.T) (*apiKeyRepository, *dbent.Client) {
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 	t.Cleanup(func() { _ = client.Close() })
+ _,err=db.Exec("CREATE TABLE open_platform_applications (id INTEGER PRIMARY KEY,inference_key_id INTEGER)")
+ require.NoError(t,err)
 
 	return &apiKeyRepository{client: client, sql: db}, client
 }

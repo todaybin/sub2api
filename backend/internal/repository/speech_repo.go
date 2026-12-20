@@ -11,20 +11,51 @@ import (
 
 var _ service.SpeechStore = (*usageBillingRepository)(nil)
 
+// 每次兑换和续费均核对原应用与密钥，撤销后禁止继续消费。
+const speechApplicationActive = `(s.open_platform_scope IS NULL OR EXISTS (
+ SELECT 1 FROM open_platform_applications a
+ JOIN open_platform_keys k ON k.app_id=a.id
+ JOIN open_platform_wallets w ON w.app_id=a.id
+ JOIN users u ON u.id=a.owner_id
+ WHERE a.id=(s.open_platform_scope->>'app_id')::bigint AND a.status='active'
+ AND a.owner_id=s.user_id AND a.inference_key_id=s.api_key_id
+ AND u.status='active' AND u.deleted_at IS NULL
+ AND k.id=(s.open_platform_scope->>'app_key_id')::bigint AND k.revoked_at IS NULL
+ AND 'inference'=ANY(string_to_array(k.scopes,','))
+ AND w.id=(s.open_platform_scope->>'wallet_id')::bigint
+ AND (a.mode='shared' AND w.merchant_id IS NULL OR a.mode='merchant' AND EXISTS (
+ SELECT 1 FROM open_platform_merchants m JOIN users mu ON mu.id=m.user_id
+ WHERE m.app_id=a.id AND m.id=w.merchant_id AND m.enabled
+ AND m.external_user_id=s.open_platform_scope->>'external_user_id'
+ AND mu.status='active' AND mu.deleted_at IS NULL))))`
+
 func (r *usageBillingRepository) CreateSpeechSession(ctx context.Context, s *service.SpeechSessionRecord) error {
 	model, err := json.Marshal(s.Model)
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, "INSERT INTO speech_sessions(id,api_key_id,user_id,group_id,request_id,ticket_hash,model,state,expires_at,language) VALUES($1,$2,$3,$4,$5,$6,$7,'created',$8,$9)", s.ID, s.APIKeyID, s.UserID, s.GroupID, s.RequestID, s.TicketHash, model, s.ExpiresAt, s.Language)
+	var scope any
+	if s.OpenPlatform != nil {
+		raw, e := json.Marshal(s.OpenPlatform)
+		if e != nil {
+			return e
+		}
+		scope = string(raw)
+	}
+	_, err = r.db.ExecContext(ctx, "INSERT INTO speech_sessions(id,api_key_id,user_id,group_id,request_id,ticket_hash,model,state,expires_at,language,open_platform_scope) VALUES($1,$2,$3,$4,$5,$6,$7,'created',$8,$9,$10)", s.ID, s.APIKeyID, s.UserID, s.GroupID, s.RequestID, s.TicketHash, model, s.ExpiresAt, s.Language, scope)
 	return err
 }
 func (r *usageBillingRepository) RedeemSpeechSession(ctx context.Context, hash, id, kind, mode string) (*service.SpeechSessionRecord, error) {
 	s := &service.SpeechSessionRecord{}
-	var model []byte
-	err := r.db.QueryRowContext(ctx, "UPDATE speech_sessions SET state='active' WHERE ticket_hash=$1 AND id=$2 AND model->>'kind'=$3 AND COALESCE(NULLIF(model->>'mode',''), CASE WHEN $3='asr' THEN 'realtime' ELSE 'single' END)=$4 AND state='created' AND expires_at>NOW() RETURNING id,api_key_id,user_id,group_id,model,language", hash, id, kind, mode).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.Language)
+	var model, scope []byte
+	err := r.db.QueryRowContext(ctx, "UPDATE speech_sessions AS s SET state='active' WHERE ticket_hash=$1 AND id=$2 AND model->>'kind'=$3 AND COALESCE(NULLIF(model->>'mode',''), CASE WHEN $3='asr' THEN 'realtime' ELSE 'single' END)=$4 AND state='created' AND expires_at>NOW() AND "+speechApplicationActive+" RETURNING id,api_key_id,user_id,group_id,model,language,open_platform_scope", hash, id, kind, mode).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.Language, &scope)
 	if err != nil {
 		return nil, err
+	}
+	if len(scope) > 0 {
+		if err = json.Unmarshal(scope, &s.OpenPlatform); err != nil {
+			return nil, err
+		}
 	}
 	err = json.Unmarshal(model, &s.Model)
 	s.State = "active"
@@ -32,10 +63,16 @@ func (r *usageBillingRepository) RedeemSpeechSession(ctx context.Context, hash, 
 }
 func (r *usageBillingRepository) GetSpeechSession(ctx context.Context, id string, key int64) (*service.SpeechSessionRecord, error) {
 	s := &service.SpeechSessionRecord{}
-	var model []byte
-	err := r.db.QueryRowContext(ctx, "SELECT id,api_key_id,user_id,group_id,model,state,language FROM speech_sessions WHERE id=$1 AND api_key_id=$2", id, key).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.State, &s.Language)
+	var model, rawScope []byte
+	scope, app := service.OpenPlatformBillingFromContext(ctx)
+	err := r.db.QueryRowContext(ctx, "SELECT id,api_key_id,user_id,group_id,model,state,language,open_platform_scope FROM speech_sessions s WHERE id=$1 AND api_key_id=$2 AND "+speechApplicationActive+" AND (NOT $3 AND open_platform_scope IS NULL OR $3 AND (open_platform_scope->>'app_id')::bigint=$4 AND open_platform_scope->>'external_user_id'=$5)", id, key, app, scope.AppID, scope.ExternalUserID).Scan(&s.ID, &s.APIKeyID, &s.UserID, &s.GroupID, &model, &s.State, &s.Language, &rawScope)
 	if err != nil {
 		return nil, err
+	}
+	if len(rawScope) > 0 {
+		if err = json.Unmarshal(rawScope, &s.OpenPlatform); err != nil {
+			return nil, err
+		}
 	}
 	err = json.Unmarshal(model, &s.Model)
 	return s, err

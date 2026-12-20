@@ -173,6 +173,16 @@ func reserveInflightBalanceCtx(
 		return ctx, inflightNoop, nil
 	}
 	estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
+	if _, ok := service.OpenPlatformBillingFromContext(ctx); ok {
+		if !priced || estimate <= 0 {
+			return ctx, inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		pointsCtx, done, selected, err := billing.ReservePointsPayment(ctx, apiKey, estimate)
+		if err == nil && !selected {
+			err = service.ErrBillingServiceUnavailable
+		}
+		return pointsCtx, done, err
+	}
 	if apiKey.Group != nil && apiKey.Group.AllowPointsBilling && req.Kind == service.InflightEstimateToken {
 		pointsCtx, done, selected, err := billing.ReservePointsPayment(ctx, apiKey, estimate)
 		if err != nil {

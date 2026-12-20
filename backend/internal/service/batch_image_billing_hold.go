@@ -45,6 +45,9 @@ func buildBatchImageHoldCommand(job *BatchImageJob, requestID string, actualAmou
 		actualAmount = 0
 	}
 	return &BatchImageBalanceHoldCommand{
+		OpenPlatform: job.OpenPlatform,
+		Model: job.Model,
+		ImageCount: job.SuccessCount,
 		RequestID:          requestID,
 		APIKeyID:           *job.APIKeyID,
 		UserID:             job.UserID,
@@ -63,7 +66,7 @@ func reserveBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 	if err != nil {
 		return err
 	}
-	if cmd.HoldAmount <= 0 {
+	if cmd.HoldAmount <= 0 && cmd.OpenPlatform == nil {
 		return nil
 	}
 	if _, err := repo.ReserveBatchImageBalance(ctx, cmd); err != nil {
@@ -97,14 +100,14 @@ func releaseBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 	if err != nil {
 		return err
 	}
-	if cmd.HoldAmount <= 0 {
+	if cmd.HoldAmount <= 0 && cmd.OpenPlatform == nil {
 		return nil
 	}
 	if _, err := repo.ReleaseBatchImageBalance(ctx, cmd); err != nil {
 		// 同一 release request id 出现指纹冲突，说明此前已有一次携带不同
 		// payloadHash 的释放成功提交（资金已归还）。视为幂等成功，
 		// 避免历史指纹不一致的 job 永远卡在释放失败的毒消息循环里。
-		if errors.Is(err, ErrUsageBillingRequestConflict) {
+		if cmd.OpenPlatform == nil && errors.Is(err, ErrUsageBillingRequestConflict) {
 			logger.L().Warn("batch_image.release_fingerprint_conflict_treated_as_released",
 				zap.String("batch_id", job.BatchID),
 			)

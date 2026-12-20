@@ -16,8 +16,8 @@ const (
 	// paymentOrderExpiryLeaderLockKey gates the periodic reconcile + expiry sweep so
 	// that only one instance issues the upstream payment-provider calls per cycle.
 	paymentOrderExpiryLeaderLockKey = "payment:order:expiry:leader"
-	// paymentOrderExpiryLeaderLockTTL must exceed the combined reconcile + expiry
-	// timeouts (2 * expiryCheckTimeout) so the lock never expires mid-run.
+	// paymentOrderExpiryLeaderLockTTL must exceed the combined refund + reconcile + expiry
+	// timeouts (3 * expiryCheckTimeout) so the lock never expires mid-run.
 	paymentOrderExpiryLeaderLockTTL = 3 * time.Minute
 )
 
@@ -59,6 +59,10 @@ func (s *PaymentOrderExpiryService) Start() {
 		return
 	}
 	s.wg.Add(1)
+	if s.paymentSvc.entClient != nil && s.paymentSvc.configService != nil {
+		s.wg.Add(1)
+		go s.runOpenPlatformWebhooks()
+	}
 	go func() {
 		defer s.wg.Done()
 		ticker := time.NewTicker(s.interval)
@@ -96,6 +100,13 @@ func (s *PaymentOrderExpiryService) runOnce() {
 		return
 	}
 	defer release()
+
+	if s.paymentSvc.entClient != nil {
+  refundCtx,stop:=context.WithTimeout(context.Background(),expiryCheckTimeout)
+  err:=s.paymentSvc.reconcileOpenPlatformRefunds(refundCtx)
+  stop()
+  if err!=nil {slog.Warn("恢复开放平台退款失败","error",err)}
+ }
 
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), expiryCheckTimeout)
 	recovered, err := s.paymentSvc.ReconcilePendingPaymentOrders(reconcileCtx)

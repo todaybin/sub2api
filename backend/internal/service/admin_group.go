@@ -1432,6 +1432,9 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		return nil, err
 	}
 
+	if err := checkOpenPlatformManagedKey(ctx, s.apiKeyRepo, apiKey.Key); err != nil {
+		return nil, err
+	}
 	if groupID == nil {
 		// nil 表示不修改，直接返回
 		return &AdminUpdateAPIKeyGroupIDResult{APIKey: apiKey}, nil

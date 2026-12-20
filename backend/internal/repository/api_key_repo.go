@@ -37,6 +37,13 @@ func newAPIKeyRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *apiKeyR
 	return &apiKeyRepository{client: client, sql: sqlq}
 }
 
+// 应用路由密钥由模型分组配置管理，禁止通过普通密钥入口修改或直接认证。
+func (r *apiKeyRepository) IsOpenPlatformInferenceKey(ctx context.Context,key string)(bool,error) {
+ var managed bool
+ err:=scanSingleRow(ctx,r.sql,`SELECT EXISTS(SELECT 1 FROM open_platform_applications a JOIN api_keys k ON k.id=a.inference_key_id WHERE k.key=$1)`,[]any{key},&managed)
+ return managed,err
+}
+
 func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
 	// 默认过滤已软删除记录，避免删除后仍被查询到。
 	return r.client.APIKey.Query().Where(apikey.DeletedAtIsNil())
@@ -485,7 +492,9 @@ func (r *apiKeyRepository) deleteWithTombstone(ctx context.Context, exec *dbent.
 }
 
 func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
-	q := r.activeQuery().Where(apikey.UserIDEQ(userID))
+	q := r.activeQuery().Where(apikey.UserIDEQ(userID)).Where(func(selector *entsql.Selector) {
+  selector.Where(entsql.ExprP("NOT EXISTS(SELECT 1 FROM open_platform_applications a WHERE a.inference_key_id=api_keys.id)"))
+ })
 	if filters.ManagedIntegrationAppID != "" {
 		q.Where(managedAPIKeyOrigin(filters.ManagedIntegrationAppID))
 	}

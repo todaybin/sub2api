@@ -53,7 +53,7 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	}
 	if !applied {
 		if cmd.PointsReservationID != "" {
-			_, err := tx.ExecContext(ctx, `WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='pending' RETURNING user_id,amount) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id`, cmd.PointsReservationID)
+			_, err := tx.ExecContext(ctx, `WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='pending' RETURNING user_id,amount,open_platform_app_id,open_platform_wallet_id), app_wallet AS (UPDATE open_platform_wallets w SET reserved=w.reserved-released.amount FROM released WHERE w.app_id=released.open_platform_app_id AND w.id=released.open_platform_wallet_id) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id AND released.open_platform_wallet_id IS NULL`, cmd.PointsReservationID)
 			if err != nil {
 				return nil, err
 			}
@@ -65,7 +65,8 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 		result := &service.UsageBillingApplyResult{}
 		if cmd.PointsReservationID != "" {
 			var points float64
-			if err := r.db.QueryRowContext(ctx, "SELECT -amount FROM points_ledger WHERE kind = 'usage' AND request_id = $1 AND api_key_id = $2 AND user_id = $3", cmd.RequestID, cmd.APIKeyID, cmd.UserID).Scan(&points); err == nil {
+			if err := r.db.QueryRowContext(ctx, `SELECT -l.amount FROM points_ledger l WHERE l.kind='usage' AND l.request_id=$1 AND l.api_key_id=$2 AND l.user_id=$3
+			 UNION ALL SELECT -l.amount FROM open_platform_ledger l JOIN points_reservations p ON p.open_platform_wallet_id=l.wallet_id AND p.id=l.reference_id WHERE l.kind='usage' AND p.api_key_id=$2 AND p.user_id=$3 AND p.command->>'RequestID'=$1 LIMIT 1`, cmd.RequestID, cmd.APIKeyID, cmd.UserID).Scan(&points); err == nil {
 				result.PointsCost = &points
 			}
 		}
@@ -302,6 +303,7 @@ func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, am
 }
 
 func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
+	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"reserve")}
 	if cmd.HoldAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}
@@ -329,6 +331,7 @@ func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 }
 
 func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
+	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"capture")}
 	if cmd.HoldAmount <= 0 && cmd.ActualAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}
@@ -361,6 +364,7 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 }
 
 func releaseUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
+	if cmd.OpenPlatform != nil {return service.OpenPlatformBatchHold(ctx,tx,cmd,"release")}
 	if cmd.HoldAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
 	}

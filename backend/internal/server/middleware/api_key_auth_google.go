@@ -61,7 +61,13 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			return
 		}
 
-		apiKey, err := apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		var apiKey *service.APIKey
+		var err error
+		if routingKey, appRequest := c.Get(openPlatformRouteKey); appRequest {
+			apiKey, err = apiKeyService.GetByID(c.Request.Context(), routingKey.(int64))
+		} else {
+			apiKey, err = apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		}
 		if err != nil {
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				recordInvalidAuthFailure(c, apiKeyService)
@@ -79,6 +85,14 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			}
 			abortWithGoogleError(c, 500, "Failed to validate API key")
 			return
+		}
+
+		if scope, application := service.OpenPlatformBillingFromContext(c.Request.Context()); application {
+			if apiKey.UserID != scope.OwnerID || apiKey.RoutingMode != "single" || apiKey.Group == nil ||
+				!apiKey.Group.AllowPointsBilling || apiKey.Group.IsSubscriptionType() {
+				abortWithGoogleError(c, http.StatusForbidden, "应用模型分组必须支持积分结算")
+				return
+			}
 		}
 
 		// 同 api_key_auth.go：早退中断前也写入 Ops 回退 key，便于错误日志展示

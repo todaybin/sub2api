@@ -15,6 +15,9 @@ func (s *PaymentService) GetPublicOrderByResumeToken(ctx context.Context, token 
 		return nil, err
 	}
 
+	if claims.CanonicalReturnURL == openPlatformCheckoutPath {
+		return nil, invalidResumeTokenMatchError()
+	}
 	order, err := s.entClient.PaymentOrder.Get(ctx, claims.OrderID)
 	if err != nil {
 		if dbent.IsNotFound(err) {

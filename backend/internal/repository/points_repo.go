@@ -97,7 +97,14 @@ func (r *userRepository) reservePoints(ctx context.Context, id string, userID, k
 	if exec == nil {
 		return 0, errors.New("points transaction executor unavailable")
 	}
-	rows, err := exec.QueryContext(ctx, `SELECT points_balance-points_reserved FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, userID)
+	scope, isApp := service.OpenPlatformBillingFromContext(ctx)
+	query := "SELECT points_balance-points_reserved FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE"
+	args := []any{userID}
+	if isApp {
+		query = "SELECT balance-reserved FROM open_platform_wallets WHERE app_id=$1 AND id=$2 FOR UPDATE"
+		args = []any{scope.AppID, scope.WalletID}
+	}
+	rows, err := exec.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -150,6 +157,22 @@ func (r *userRepository) reservePoints(ctx context.Context, id string, userID, k
 	if amount <= 0 {
 		amount = available
 	}
+	if isApp {
+		amount = service.QuantizeUsageBillingAmount(amount)
+		if amount <= 0 || amount > available {
+			return 0, service.ErrInsufficientPoints
+		}
+		_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at,open_platform_app_id,open_platform_wallet_id,external_user_id)
+			VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes',$7,$8,$9)`, id, userID, keyID, groupID, amount, rate, scope.AppID, scope.WalletID, scope.ExternalUserID)
+		if err != nil {
+			return 0, err
+		}
+		_, err = exec.ExecContext(ctx, "UPDATE open_platform_wallets SET reserved=reserved+$3 WHERE app_id=$1 AND id=$2", scope.AppID, scope.WalletID, amount)
+		if err != nil {
+			return 0, err
+		}
+		return rate, tx.Commit()
+	}
 	_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes')`, id, userID, keyID, groupID, amount, rate)
 	if err != nil {
 		return 0, err
@@ -176,8 +199,10 @@ func (r *userRepository) ReleasePoints(ctx context.Context, id string) error {
 		return err
 	}
 	_, err = exec.ExecContext(ctx, `WITH released AS (
- UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND (m.state IN ('pending','ready') AND m.quantity>0 OR m.supplier_state IN ('inflight','unknown'))) RETURNING user_id,amount
- ) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id`, id)
+ UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' AND NOT EXISTS(SELECT 1 FROM open_platform_live_sessions l WHERE l.reservation_id=points_reservations.id AND NOT l.settled) AND NOT EXISTS(SELECT 1 FROM open_platform_video_tasks v WHERE v.reservation_id=points_reservations.id AND v.state IN ('submitting','active')) AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND (m.state IN ('pending','ready') AND m.quantity>0 OR m.supplier_state IN ('inflight','unknown'))) RETURNING user_id,amount,open_platform_app_id,open_platform_wallet_id
+ ), app_wallet AS (
+ UPDATE open_platform_wallets w SET reserved=w.reserved-released.amount FROM released WHERE w.app_id=released.open_platform_app_id AND w.id=released.open_platform_wallet_id
+ ) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id AND released.open_platform_wallet_id IS NULL`, id)
 	return err
 }
 
@@ -190,7 +215,7 @@ func (r *userRepository) RecoverPointsWithEffects(ctx context.Context, afterComm
 	if !ok {
 		return nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id,state,command FROM points_reservations WHERE state='pending' OR (state='active' AND expires_at<NOW() AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND m.supplier_state IN ('inflight','unknown'))) ORDER BY created_at LIMIT 100`)
+	rows, err := db.QueryContext(ctx, `SELECT id,state,command FROM points_reservations WHERE state='pending' OR (state='active' AND expires_at<NOW() AND NOT EXISTS(SELECT 1 FROM open_platform_live_sessions l WHERE l.reservation_id=points_reservations.id AND NOT l.settled) AND NOT EXISTS(SELECT 1 FROM open_platform_video_tasks v WHERE v.reservation_id=points_reservations.id AND v.state IN ('submitting','active')) AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND m.supplier_state IN ('inflight','unknown'))) ORDER BY created_at LIMIT 100`)
 	if err != nil {
 		return err
 	}
@@ -221,7 +246,7 @@ func (r *userRepository) RecoverPointsWithEffects(ctx context.Context, afterComm
 	for _, e := range pending {
 		if e.state == "active" {
 			// Recheck the lease in SQL: a live handler may have renewed after our read.
-			_, err = db.ExecContext(ctx, `WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' AND expires_at<NOW() AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND (m.state IN ('pending','ready') AND m.quantity>0 OR m.supplier_state IN ('inflight','unknown'))) RETURNING user_id,amount) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id`, e.id)
+			_, err = db.ExecContext(ctx, `WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' AND expires_at<NOW() AND NOT EXISTS(SELECT 1 FROM open_platform_live_sessions l WHERE l.reservation_id=points_reservations.id AND NOT l.settled) AND NOT EXISTS(SELECT 1 FROM open_platform_video_tasks v WHERE v.reservation_id=points_reservations.id AND v.state IN ('submitting','active')) AND NOT EXISTS(SELECT 1 FROM speech_meter_segments m WHERE m.reservation_id=points_reservations.id AND (m.state IN ('pending','ready') AND m.quantity>0 OR m.supplier_state IN ('inflight','unknown'))) RETURNING user_id,amount,open_platform_app_id,open_platform_wallet_id), app_wallet AS (UPDATE open_platform_wallets w SET reserved=w.reserved-released.amount FROM released WHERE w.app_id=released.open_platform_app_id AND w.id=released.open_platform_wallet_id) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id AND released.open_platform_wallet_id IS NULL`, e.id)
 		} else {
 			var cmd service.UsageBillingCommand
 			if err = json.Unmarshal(e.command, &cmd); err == nil {
@@ -406,7 +431,9 @@ func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillin
 	var userID, keyID, groupID int64
 	var amount, rate float64
 	var state string
-	err := tx.QueryRowContext(ctx, `SELECT user_id,api_key_id,group_id,amount,points_per_usd,state FROM points_reservations WHERE id=$1 FOR UPDATE`, cmd.PointsReservationID).Scan(&userID, &keyID, &groupID, &amount, &rate, &state)
+	var appID, walletID sql.NullInt64
+	var external sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT user_id,api_key_id,group_id,amount,points_per_usd,state,open_platform_app_id,open_platform_wallet_id,external_user_id FROM points_reservations WHERE id=$1 FOR UPDATE`, cmd.PointsReservationID).Scan(&userID, &keyID, &groupID, &amount, &rate, &state, &appID, &walletID, &external)
 	if err != nil {
 		return err
 	}
@@ -416,6 +443,17 @@ func settleUsagePoints(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillin
 	points := service.PointsCost(cmd.PointsCostUSD, rate)
 	if cmd.SpeechPoints != nil {
 		points = *cmd.SpeechPoints
+	}
+	if appID.Valid && walletID.Valid {
+		if err := service.OpenPlatformSettleUsage(ctx, tx, cmd, appID.Int64, walletID.Int64, external.String, amount, points); err != nil {
+			return err
+		}
+		if err := appendSpeechUsage(ctx, tx, cmd); err != nil {
+			return err
+		}
+		result.PointsCost = &points
+		_, err = tx.ExecContext(ctx, "UPDATE points_reservations SET state='settled' WHERE id=$1", cmd.PointsReservationID)
+		return err
 	}
 	var balance float64
 	err = tx.QueryRowContext(ctx, `UPDATE users SET points_balance=points_balance-$1,points_reserved=points_reserved-$2,updated_at=NOW() WHERE id=$3 RETURNING points_balance`, points, amount, userID).Scan(&balance)

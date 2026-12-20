@@ -236,8 +236,13 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			InboundEndpoint:       identity.InboundEndpoint,
 			AttestationCiphertext: attestationCiphertext,
 		}
+		if err := s.saveOpenPlatformLive(ctx, record); err != nil {
+			s.releaseLiveLease(account.ID, identity.UserID, identity.APIKeyID, leaseID)
+			return nil, fmt.Errorf("save live billing: %w", err)
+		}
 		mappingTTL := s.liveMaxSessionDuration() + 5*time.Minute
 		if saveErr := store.SaveLiveCall(ctx, record, mappingTTL); saveErr != nil {
+			s.endOpenPlatformLive(record, false)
 			s.releaseLiveLease(account.ID, identity.UserID, identity.APIKeyID, leaseID)
 			return nil, fmt.Errorf("save live call mapping: %w", saveErr)
 		}
@@ -488,7 +493,12 @@ func (s *OpenAIGatewayService) GetLiveCallForIdentity(
 		record.GroupID != liveGroupID(identity.GroupID) {
 		return nil, ErrLiveIdentityMismatch
 	}
-	if record.Controller == LiveControllerClosed {
+	scope, app := OpenPlatformBillingFromContext(ctx)
+	if app != (record.OpenPlatform != nil) || (app && (record.OpenPlatform.AppID != scope.AppID ||
+		record.OpenPlatform.WalletID != scope.WalletID || record.OpenPlatform.ExternalUserID != scope.ExternalUserID)) {
+		return nil, ErrLiveIdentityMismatch
+	}
+	if record.Controller == LiveControllerClosed || (app && !time.Now().Before(record.ExpiresAt)) {
 		return nil, ErrLiveCallNotFound
 	}
 	return record, nil
@@ -568,7 +578,7 @@ func (s *OpenAIGatewayService) ProxyLiveSideband(
 	cancel()
 	_, _ = store.ReleaseLiveController(context.Background(), record.CallHash, owner)
 	if liveSessionEnded(runErr) || !time.Now().Before(record.ExpiresAt) {
-		s.finalizeLiveCall(record)
+		s.finalizeLiveCallWithObservation(record, errors.Is(runErr, ErrLiveCallNotFound))
 		return runErr
 	}
 	go s.observeLiveCall(record)
@@ -612,6 +622,7 @@ func (s *OpenAIGatewayService) runLiveController(
 			if !s.refreshLiveLease(record) {
 				return ErrLiveUnavailable
 			}
+			s.observeOpenPlatformLive(record, upstream)
 		}
 	}
 }
@@ -676,7 +687,7 @@ func (s *OpenAIGatewayService) observeLiveCall(record *LiveCallRecord) {
 			return
 		}
 		if liveSessionEnded(runErr) {
-			s.finalizeLiveCall(record)
+			s.finalizeLiveCallWithObservation(record, errors.Is(runErr, ErrLiveCallNotFound))
 			return
 		}
 		if !s.waitForLiveObserverRetry(record) {
@@ -737,6 +748,7 @@ func (s *OpenAIGatewayService) runLiveObserverConnection(record *LiveCallRecord,
 			if !s.refreshLiveLease(record) {
 				return ErrLiveUnavailable
 			}
+			s.observeOpenPlatformLive(record, upstream)
 		case <-maxTimer.C:
 			closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = upstream.WriteFrame(closeCtx, coderws.MessageText, []byte(`{"type":"session.close"}`))
@@ -801,9 +813,14 @@ func (s *OpenAIGatewayService) releaseLiveLease(accountID, userID, apiKeyID int6
 }
 
 func (s *OpenAIGatewayService) finalizeLiveCall(record *LiveCallRecord) {
+	s.finalizeLiveCallWithObservation(record, false)
+}
+
+func (s *OpenAIGatewayService) finalizeLiveCallWithObservation(record *LiveCallRecord, confirmedEnd bool) {
 	if record == nil {
 		return
 	}
+	s.endOpenPlatformLive(record, confirmedEnd)
 	store, err := s.liveStore()
 	if err != nil {
 		return
@@ -815,7 +832,7 @@ func (s *OpenAIGatewayService) finalizeLiveCall(record *LiveCallRecord) {
 		return
 	}
 	s.releaseLiveLease(record.AccountID, record.UserID, record.APIKeyID, record.LeaseID)
-	if s.usageLogRepo == nil {
+	if record.OpenPlatform != nil || s.usageLogRepo == nil {
 		return
 	}
 	duration := int(time.Since(record.CreatedAt).Milliseconds())

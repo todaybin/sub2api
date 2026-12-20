@@ -39,6 +39,9 @@ func (h *OpenAIGatewayHandler) redeemSpeechMode(c *gin.Context, kind, mode strin
 		speechError(c, 403, "SPEECH_TICKET_INVALID")
 		return nil, nil, nil
 	}
+	if session.OpenPlatform != nil {
+		c.Request = c.Request.WithContext(service.WithOpenPlatformBilling(c.Request.Context(), *session.OpenPlatform))
+	}
 	key, err := h.speechSessionKey(c.Request.Context(), c, session)
 	if err == nil {
 		models, catalogErr := h.gatewayService.SpeechModels(c.Request.Context(), key)

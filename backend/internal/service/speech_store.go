@@ -23,6 +23,7 @@ type SpeechSessionRecord struct {
 	Language                     string       `json:"language"`
 	Model                        speech.Model `json:"model"`
 	CreatedAt, ExpiresAt         time.Time
+	OpenPlatform                *OpenPlatformBillingScope `json:"-"`
 }
 type SpeechMeterRecord struct {
 	ID                string               `json:"id"`

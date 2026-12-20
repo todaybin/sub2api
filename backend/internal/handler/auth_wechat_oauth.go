@@ -87,10 +87,11 @@ type wechatOAuthUserInfoResponse struct {
 }
 
 type wechatPaymentOAuthContext struct {
-	PaymentType string `json:"payment_type"`
-	Amount      string `json:"amount,omitempty"`
-	OrderType   string `json:"order_type,omitempty"`
-	PlanID      int64  `json:"plan_id,omitempty"`
+	CheckoutTicket string `json:"checkout_ticket,omitempty"`
+	PaymentType    string `json:"payment_type"`
+	Amount         string `json:"amount,omitempty"`
+	OrderType      string `json:"order_type,omitempty"`
+	PlanID         int64  `json:"plan_id,omitempty"`
 }
 
 // WeChatOAuthStart starts the WeChat OAuth login flow and stores the short-lived
@@ -345,6 +346,10 @@ func (h *AuthHandler) WeChatPaymentOAuthStart(c *gin.Context) {
 		return
 	}
 
+	if len(c.Query("checkout_ticket")) > 512 {
+		response.BadRequest(c, "Invalid checkout ticket")
+		return
+	}
 	state, err := oauth.GenerateState()
 	if err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("OAUTH_STATE_GEN_FAILED", "failed to generate oauth state").WithCause(err))
@@ -356,10 +361,11 @@ func (h *AuthHandler) WeChatPaymentOAuthStart(c *gin.Context) {
 		redirectTo = wechatPaymentOAuthDefaultTo
 	}
 	rawContext, err := encodeWeChatPaymentOAuthContext(wechatPaymentOAuthContext{
-		PaymentType: paymentType,
-		Amount:      strings.TrimSpace(c.Query("amount")),
-		OrderType:   strings.TrimSpace(c.Query("order_type")),
-		PlanID:      parseWeChatPaymentPlanID(c.Query("plan_id")),
+		PaymentType:    paymentType,
+		Amount:         strings.TrimSpace(c.Query("amount")),
+		OrderType:      strings.TrimSpace(c.Query("order_type")),
+		PlanID:         parseWeChatPaymentPlanID(c.Query("plan_id")),
+		CheckoutTicket: c.Query("checkout_ticket"),
 	})
 	if err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("OAUTH_CONTEXT_ENCODE_FAILED", "failed to encode oauth context").WithCause(err))
@@ -455,14 +461,24 @@ func (h *AuthHandler) WeChatPaymentOAuthCallback(c *gin.Context) {
 		scope = strings.TrimSpace(tokenResp.Scope)
 	}
 
+	var checkoutOrderID int64
+	if paymentContext.CheckoutTicket != "" {
+		claims, parseErr := h.wechatPaymentResumeService().ParseToken(paymentContext.CheckoutTicket)
+		if parseErr != nil || claims.CanonicalReturnURL != "/open-platform/checkout" || claims.UserID != 0 {
+			redirectOAuthError(c, frontendCallback, "invalid_context", "invalid checkout ticket", "")
+			return
+		}
+		checkoutOrderID = claims.OrderID
+	}
 	resumeToken, err := h.wechatPaymentResumeService().CreateWeChatPaymentResumeToken(service.WeChatPaymentResumeClaims{
-		OpenID:      openid,
-		PaymentType: paymentContext.PaymentType,
-		Amount:      paymentContext.Amount,
-		OrderType:   paymentContext.OrderType,
-		PlanID:      paymentContext.PlanID,
-		RedirectTo:  redirectTo,
-		Scope:       scope,
+		OpenID:          openid,
+		CheckoutOrderID: checkoutOrderID,
+		PaymentType:     paymentContext.PaymentType,
+		Amount:          paymentContext.Amount,
+		OrderType:       paymentContext.OrderType,
+		PlanID:          paymentContext.PlanID,
+		RedirectTo:      redirectTo,
+		Scope:           scope,
 	})
 	if err != nil {
 		redirectOAuthError(c, frontendCallback, "invalid_context", "failed to encode payment resume context", "")

@@ -32,23 +32,34 @@ func (r *geminiCachedContentRepository) Create(ctx context.Context, record *serv
 	if err != nil {
 		return err
 	}
+	appID, walletID, external := geminiCachedContentScope(ctx)
 	row := r.sql.QueryRowContext(ctx, `
 INSERT INTO gemini_cached_contents (public_id, user_id, api_key_id, group_id, account_id, upstream_name, model,
- upstream_model, display_name, total_token_count, expire_time, channel_usage)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ upstream_model, display_name, total_token_count, expire_time, channel_usage,open_platform_app_id,open_platform_wallet_id,external_user_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,$13,$14,$15)
 RETURNING id, created_at, updated_at`,
 		record.PublicID, record.UserID, record.APIKeyID, record.GroupID, record.AccountID, record.UpstreamName,
-		record.Model, record.UpstreamModel, record.DisplayName, record.TotalTokenCount, record.ExpireTime, channelUsage)
+		record.Model, record.UpstreamModel, record.DisplayName, record.TotalTokenCount, record.ExpireTime, channelUsage, appID, walletID, external)
 	if err := row.Scan(&record.ID, &record.CreatedAt, &record.UpdatedAt); err != nil {
 		return translatePersistenceError(err, nil, service.ErrGeminiCachedContentExists)
 	}
 	return nil
 }
 
+func geminiCachedContentScope(ctx context.Context) (any, any, any) {
+	if scope, ok := service.OpenPlatformBillingFromContext(ctx); ok {
+		return scope.AppID, scope.WalletID, scope.ExternalUserID
+	}
+	return nil, nil, nil
+}
+
 func (r *geminiCachedContentRepository) GetForOwner(ctx context.Context, apiKeyID int64, publicID string) (*service.GeminiCachedContent, error) {
+	appID, walletID, external := geminiCachedContentScope(ctx)
 	record, err := scanGeminiCachedContent(r.sql.QueryRowContext(ctx, `SELECT `+geminiCachedContentColumns+`
  FROM gemini_cached_contents
- WHERE public_id = $1 AND api_key_id = $2 AND deleted_at IS NULL`, publicID, apiKeyID))
+ WHERE public_id = $1 AND api_key_id = $2 AND deleted_at IS NULL
+ AND open_platform_app_id IS NOT DISTINCT FROM $3 AND open_platform_wallet_id IS NOT DISTINCT FROM $4
+ AND external_user_id IS NOT DISTINCT FROM $5`, publicID, apiKeyID, appID, walletID, external))
 	if err != nil {
 		return nil, translatePersistenceError(err, service.ErrGeminiCachedContentNotFound, nil)
 	}
@@ -59,11 +70,14 @@ func (r *geminiCachedContentRepository) ListForOwner(ctx context.Context, apiKey
 	if limit <= 0 {
 		limit = service.GeminiCachedContentListDefaultPageSize
 	}
+	appID, walletID, external := geminiCachedContentScope(ctx)
 	rows, err := r.sql.QueryContext(ctx, `SELECT `+geminiCachedContentColumns+`
  FROM gemini_cached_contents
  WHERE api_key_id = $1 AND group_id = $2 AND deleted_at IS NULL AND expire_time > $3 AND ($4 <= 0 OR id < $4)
+ AND open_platform_app_id IS NOT DISTINCT FROM $6 AND open_platform_wallet_id IS NOT DISTINCT FROM $7
+ AND external_user_id IS NOT DISTINCT FROM $8
  ORDER BY id DESC
- LIMIT $5`, apiKeyID, groupID, activeAt, beforeID, limit)
+ LIMIT $5`, apiKeyID, groupID, activeAt, beforeID, limit, appID, walletID, external)
 	if err != nil {
 		return nil, err
 	}

@@ -147,6 +147,8 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
+ MediaType string
+ MediaMetadata map[string]any
 	PointsPayment         *PointsPayment
 	Cost                  *CostBreakdown
 	User                  *User
@@ -378,6 +380,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		AccountID:          p.Account.ID,
 		AccountType:        p.Account.Type,
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
+  MediaType:p.MediaType,MediaMetadata:p.MediaMetadata,
 	}
 	if usageLog != nil {
 		cmd.Model = usageLog.Model
@@ -458,6 +461,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		}
 	}
 
+	if _, ok := OpenPlatformBillingFromContext(ctx); ok && p.PointsPayment == nil {
+		return false, ErrBillingServiceUnavailable
+	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)

@@ -56,7 +56,8 @@ function mountHome(settings: Record<string, unknown> = {}) {
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
-  return wrapper.get('[data-testid="compact-home"]').findComponent(RouterLinkStub).props('to')
+  return wrapper.get('[data-testid="compact-home"]').findAllComponents(RouterLinkStub)
+    .find((link) => ['/login', '/dashboard', '/admin/dashboard'].includes(String(link.props('to'))))?.props('to')
 }
 
 function modelPlazaDestination(wrapper: ReturnType<typeof mountHome>) {
@@ -76,6 +77,19 @@ describe('HomeView compact mode', () => {
     localStorage.clear()
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
   })
+
+  it.each([{}, { compact_home_enabled: true }, { home_content: '<p>Custom home</p>' }])(
+    'provides the developer documentation entry with settings %j',
+    (settings) => {
+      const wrapper = mountHome(settings)
+      try {
+        const link = wrapper.findAllComponents(RouterLinkStub).find((item) => item.props('to') === '/developer-docs')
+        expect(link?.text()).toBe('openPlatform.docs')
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
 
   it('renders custom HTML ahead of compact mode', () => {
     const wrapper = mountHome({

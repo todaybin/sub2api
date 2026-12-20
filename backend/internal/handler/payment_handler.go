@@ -301,7 +301,7 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 }
 
 func applyWeChatPaymentResumeClaims(req *CreateOrderRequest, claims *service.WeChatPaymentResumeClaims) error {
-	if req == nil || claims == nil {
+	if req == nil || claims == nil || claims.CheckoutOrderID != 0 {
 		return infraerrors.BadRequest("INVALID_WECHAT_PAYMENT_RESUME_TOKEN", "wechat payment resume context is missing")
 	}
 	openid := strings.TrimSpace(claims.OpenID)

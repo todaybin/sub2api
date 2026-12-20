@@ -118,6 +118,12 @@ func (c *UsageBillingLaneCombiner) ReleaseBatchImageBalance(ctx context.Context,
 	return c.repo.ReleaseBatchImageBalance(ctx, cmd)
 }
 
+// 开放平台任务元数据直接访问底层持久化仓储。
+func (c *UsageBillingLaneCombiner) OpenPlatformVideoRepository() OpenPlatformVideoRepository {
+	repo, _ := c.repo.(OpenPlatformVideoRepository)
+	return repo
+}
+
 // Stop 拒收新命令（之后的 Apply 直接调用底层仓储），并等待所有通道结算完已排队的命令。可重复调用。
 func (c *UsageBillingLaneCombiner) Stop() {
 	if c == nil {

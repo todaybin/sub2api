@@ -352,6 +352,30 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/developer-docs',
+    name: 'DeveloperDocs',
+    component: () => import('@/views/DeveloperDocsView.vue'),
+    meta: { requiresAuth: false, requiresAdmin: false, titleKey: 'openPlatform.docs' },
+  },
+  {
+    path: '/open-platform/checkout',
+    name: 'OpenPlatformCheckout',
+    component: () => import('@/views/OpenPlatformCheckoutView.vue'),
+    meta: { requiresAuth: false, requiresAdmin: false, titleKey: 'openPlatform.checkout' },
+  },
+  {
+    path: '/open-platform',
+    name: 'OpenPlatform',
+    component: () => import('@/views/OpenPlatformView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'openPlatform.title' },
+  },
+  {
+    path: '/admin/open-platform',
+    name: 'AdminOpenPlatform',
+    component: () => import('@/views/OpenPlatformView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'openPlatform.title' },
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),
@@ -776,7 +800,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/developer-docs', '/open-platform/checkout', '/legal']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',

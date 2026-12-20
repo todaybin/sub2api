@@ -41,7 +41,7 @@ func TestPointsSettlement_OverdraftAndDollarQuotasShareOneTransaction(t *testing
 			mock.ExpectBegin()
 			mock.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 			mock.ExpectQuery("SELECT request_fingerprint.*FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
-			mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state"}).AddRow(7, 8, 9, 100, 100, "pending"))
+			mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state,open_platform_app_id,open_platform_wallet_id,external_user_id FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state", "app", "wallet", "external"}).AddRow(7, 8, 9, 100, 100, "pending", nil, nil, nil))
 			mock.ExpectQuery("UPDATE users SET points_balance").WithArgs(100.0, 100.0, int64(7)).WillReturnRows(sqlmock.NewRows([]string{"points_balance"}).AddRow(-70))
 			mock.ExpectQuery("INSERT INTO points_ledger.*RETURNING -amount").
 				WithArgs(int64(7), "payment", -100.0, -70.0, 1.0, 100.0, "request", int64(8)).
@@ -162,7 +162,7 @@ func TestSpeechPointsSettlementUsesDirectDebit(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("INSERT INTO usage_billing_dedup").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 	mock.ExpectQuery("SELECT request_fingerprint.*FROM usage_billing_dedup_archive").WillReturnRows(sqlmock.NewRows([]string{"request_fingerprint"}))
-	mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state"}).AddRow(7, 8, 9, 10, 300, "pending"))
+	mock.ExpectQuery("SELECT user_id,api_key_id,group_id,amount,points_per_usd,state,open_platform_app_id,open_platform_wallet_id,external_user_id FROM points_reservations").WithArgs("payment").WillReturnRows(sqlmock.NewRows([]string{"user", "key", "group", "amount", "rate", "state", "app", "wallet", "external"}).AddRow(7, 8, 9, 10, 300, "pending", nil, nil, nil))
 	mock.ExpectQuery("UPDATE users SET points_balance").WithArgs(points, 10.0, int64(7)).WillReturnRows(sqlmock.NewRows([]string{"points_balance"}).AddRow(98.83333333))
 	mock.ExpectQuery("INSERT INTO points_ledger.*RETURNING -amount").
 		WithArgs(int64(7), "payment", -points, 98.83333333, 0.00388889, 300.0, "speech_0002", int64(8)).

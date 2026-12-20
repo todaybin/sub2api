@@ -76,6 +76,11 @@ func RegisterPaymentRoutes(
 		public.POST("/orders/resolve", paymentHandler.ResolveOrderPublicByResumeToken)
 	}
 
+	paymentHandler.RegisterOpenPlatform(v1, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), gin.HandlerFunc(auditLog),
+		middleware.BackendModeUserGuard(settingService), middleware.AdminComplianceGuard(settingService),
+		panelRateLimiter.Global(), publicRateLimiter.Limit("open-platform-checkout", publicOrderVerifyRateLimit, publicOrderVerifyRateLimitWindow),
+		publicRateLimiter.Limit("open-platform-api", 600, time.Minute))
+
 	// --- Webhook endpoints (no auth) ---
 	webhook := v1.Group("/payment/webhook")
 	{

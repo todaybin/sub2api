@@ -87,7 +87,7 @@ func (r *usageBillingRepository) ReconcileSpeech(ctx context.Context, id string,
 	if in.Decision == "released" {
 		_, e = tx.ExecContext(ctx, "UPDATE speech_meter_segments SET state='released',supplier_state='confirmed',quantity=0,points=0,updated_at=NOW() WHERE id=$1", id)
 		if e == nil && reservation != "free" {
-			_, e = tx.ExecContext(ctx, "WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' RETURNING user_id,amount) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id", reservation)
+			_, e = tx.ExecContext(ctx, "WITH released AS (UPDATE points_reservations SET state='released' WHERE id=$1 AND state='active' RETURNING user_id,amount,open_platform_app_id,open_platform_wallet_id), app_wallet AS (UPDATE open_platform_wallets w SET reserved=w.reserved-released.amount FROM released WHERE w.app_id=released.open_platform_app_id AND w.id=released.open_platform_wallet_id) UPDATE users u SET points_reserved=u.points_reserved-released.amount FROM released WHERE u.id=released.user_id AND released.open_platform_wallet_id IS NULL", reservation)
 		}
 	} else {
 		if reservation == "free" {

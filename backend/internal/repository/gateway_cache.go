@@ -627,6 +627,12 @@ func (c *gatewayCache) SaveLiveCall(ctx context.Context, record *service.LiveCal
 		"inbound_endpoint": record.InboundEndpoint,
 		"attestation":      record.AttestationCiphertext,
 	}
+	if record.OpenPlatform != nil {
+		values["open_platform_app_id"] = record.OpenPlatform.AppID
+		values["open_platform_wallet_id"] = record.OpenPlatform.WalletID
+		values["open_platform_external_user_id"] = record.OpenPlatform.ExternalUserID
+		values["points_reservation_id"] = record.PointsReservationID
+	}
 	key := liveCallKey(record.CallHash)
 	pipe := c.rdb.TxPipeline()
 	pipe.HSet(ctx, key, values)
@@ -649,7 +655,16 @@ func (c *gatewayCache) GetLiveCall(ctx context.Context, callHash string) (*servi
 	}
 	createdAt := time.UnixMilli(parseInt("created_at"))
 	expiresAt := time.UnixMilli(parseInt("expires_at"))
+	var scope *service.OpenPlatformBillingScope
+	if values["points_reservation_id"] != "" {
+		scope = &service.OpenPlatformBillingScope{
+			AppID: parseInt("open_platform_app_id"), WalletID: parseInt("open_platform_wallet_id"),
+			ExternalUserID: values["open_platform_external_user_id"],
+		}
+	}
 	return &service.LiveCallRecord{
+		OpenPlatform:          scope,
+		PointsReservationID:   values["points_reservation_id"],
 		CallID:                values["call_id"],
 		CallHash:              callHash,
 		AccountID:             parseInt("account_id"),

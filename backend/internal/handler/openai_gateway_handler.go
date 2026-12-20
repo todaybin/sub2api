@@ -263,6 +263,11 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 		base = context.Background()
 	}
 	base = service.CopyPointsPayment(parent, base)
+	if parent != nil {
+		if scope, ok := service.OpenPlatformBillingFromContext(parent); ok {
+			base = service.WithOpenPlatformBilling(base, scope)
+		}
+	}
 	if base == nil {
 		base = context.Background()
 	}
@@ -3214,6 +3219,22 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "previous_response_id must be a response.id (resp_*), not a message id")
 		return
 	}
+	_, appWS := service.OpenPlatformBillingFromContext(ctx)
+	validateAppContinuation := func(id string) bool {
+		if !appWS || strings.TrimSpace(id) == "" {
+			return true
+		}
+		var groupID int64
+		if apiKey.GroupID != nil {
+			groupID = *apiKey.GroupID
+		}
+		allowed, err := h.gatewayService.ValidateOpenAIHTTPResponseOwner(ctx, groupID, id, subject.UserID, apiKey.ID)
+		return err == nil && allowed
+	}
+	if !validateAppContinuation(previousResponseID) {
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "previous_response_id is not available for this user")
+		return
+	}
 	firstMessageToolCoverage := service.AnalyzeToolCallOutputContextCoverageBytes(firstMessage)
 	previousResponseCanMove := !firstMessageToolCoverage.HasFunctionCallOutput || firstMessageToolCoverage.ContextCoversAllCallIDs
 	reqLog = reqLog.With(
@@ -3748,6 +3769,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					writeSecurityAuditWSError(ctx, wsConn, decision)
 					return service.NewOpenAIWSClientCloseError(securityAuditWSCloseStatus(decision), securityAuditWSCloseReason(decision), nil)
 				}
+				if !validateAppContinuation(gjson.GetBytes(payload, "previous_response_id").String()) {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "previous_response_id is not available for this user", nil)
+				}
 				return ensureTurnPayment(turn, model, payload)
 			},
 			MapRequestModel: func(turn int, originalModel string) (string, error) {
@@ -3888,6 +3912,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				if result == nil {
 					return
+				}
+				if appWS && result.ResponseID != "" && apiKey.GroupID != nil {
+					bindCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+					if err := h.gatewayService.BindOpenAIHTTPResponseOwner(bindCtx, *apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID); err != nil {
+						reqLog.Warn("openai.websocket_bind_application_response_owner_failed", zap.Error(err))
+					}
+					cancel()
 				}
 				result.BillingModel = openAIWSTurnBillingModel(result, turnMapping, turnRequestedModel, turnUpstreamModel)
 				reqLog.Debug("openai.websocket_turn_billing",

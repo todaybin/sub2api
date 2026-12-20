@@ -133,6 +133,7 @@ func registerRoutes(
 	v1.Any("/integrations/admin/*path", middleware2.NewIntegrationAdminGateway(r, settingService, userService, redisClient))
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
+	apiKeyAuth = middleware2.WithOpenPlatformGateway(apiKeyAuth, h.Payment.Platform(), apiKeyService, subscriptionService, cfg)
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 

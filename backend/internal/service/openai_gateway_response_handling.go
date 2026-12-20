@@ -1674,6 +1674,7 @@ func (s *OpenAIGatewayService) ValidateOpenAIHTTPResponseOwner(
 	if s == nil || strings.TrimSpace(responseID) == "" || userID <= 0 || apiKeyID <= 0 {
 		return false, nil
 	}
+	responseID = applicationResponseOwnerID(ctx, responseID)
 	ownerUserID, ownerAPIKeyID, found, err := s.getOpenAIWSStateStore().GetHTTPResponseOwner(ctx, groupID, responseID)
 	if err != nil || !found {
 		return false, err
@@ -1693,8 +1694,16 @@ func (s *OpenAIGatewayService) BindOpenAIHTTPResponseOwner(
 		return nil
 	}
 	return s.getOpenAIWSStateStore().BindHTTPResponseOwner(
-		ctx, groupID, responseID, userID, apiKeyID, s.openAIWSResponseStickyTTL(),
+		ctx, groupID, applicationResponseOwnerID(ctx, responseID), userID, apiKeyID, s.openAIWSResponseStickyTTL(),
 	)
+}
+
+// 应用续接记录按应用、钱包与原始调用标识隔离，个人调用沿用现有归属键。
+func applicationResponseOwnerID(ctx context.Context, id string) string {
+	if scope, ok := OpenPlatformBillingFromContext(ctx); ok {
+		return fmt.Sprintf("app:%d:%d:%q:%s", scope.AppID, scope.WalletID, scope.ExternalUserID, strings.TrimSpace(id))
+	}
+	return id
 }
 
 func (s *OpenAIGatewayService) bindHTTPResponseAccount(ctx context.Context, c *gin.Context, account *Account, responseID string) {
