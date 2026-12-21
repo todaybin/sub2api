@@ -10,6 +10,8 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -599,4 +601,55 @@ func TestUpdatePaymentConfig_RejectsBalanceRechargeMultiplierWithMoreThanSixDeci
 	if _, ok := repo.updates[SettingBalanceRechargeMult]; ok {
 		t.Fatalf("multiplier was persisted despite validation error: %q", repo.updates[SettingBalanceRechargeMult])
 	}
+}
+
+func TestPaymentAPIOnlyProtectsOrderCreation(t *testing.T) {
+	ctx := context.Background()
+	repo := &paymentConfigSettingRepoStub{values: map[string]string{SettingPaymentEnabled: "true"}}
+	cfg := &PaymentConfigService{settingRepo: repo}
+	svc := &PaymentService{configService: cfg}
+	req := CreateOrderRequest{OrderType: openPlatformOrderType}
+	got, err := cfg.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, got.APIOnly)
+	_, err = svc.CreateOrder(ctx, req)
+	require.Equal(t, "INVALID_ORDER_TYPE", infraerrors.FromError(err).Reason)
+
+	on := true
+	invalidations := 0
+	cfg.SetOnAccessModeUpdate(func() { invalidations++ })
+	require.NoError(t, cfg.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{APIOnly: &on}))
+	require.Equal(t, 1, invalidations)
+	got, err = cfg.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.True(t, got.APIOnly)
+
+	for _, req := range []CreateOrderRequest{
+		{OrderType: payment.OrderTypeBalance},
+		{OrderType: payment.OrderTypeSubscription},
+		{OrderType: openPlatformOrderType},
+		{OrderType: openPlatformOrderType, OpenPlatformOrder: &openPlatformOrderSnapshot{}},
+	} {
+		_, err := svc.CreateOrder(ctx, req)
+		require.ErrorIs(t, err, errPaymentAPIOnly)
+		require.Equal(t, 403, infraerrors.Code(err))
+	}
+	_, err = svc.CreateOpenPlatformRecharge(ctx, OpenPlatformApplication{}, OpenPlatformRechargeInput{}, req, false)
+	require.ErrorIs(t, err, errPaymentAPIOnly)
+
+	req.OpenPlatformOrder = &openPlatformOrderSnapshot{authenticatedWithApplicationKey: true}
+	_, err = svc.CreateOrder(ctx, req)
+	require.Equal(t, "INVALID_AMOUNT", infraerrors.FromError(err).Reason)
+
+	off := false
+	require.NoError(t, cfg.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{Enabled: &off}))
+	got, err = cfg.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.True(t, got.APIOnly)
+	_, err = svc.CreateOrder(ctx, req)
+	require.Equal(t, "PAYMENT_DISABLED", infraerrors.FromError(err).Reason)
+	require.NoError(t, cfg.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{APIOnly: &off}))
+	got, err = cfg.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, got.APIOnly)
 }

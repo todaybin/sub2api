@@ -83,7 +83,7 @@ describe('HomeView compact mode', () => {
     (settings) => {
       const wrapper = mountHome(settings)
       try {
-        const link = wrapper.findAllComponents(RouterLinkStub).find((item) => item.props('to') === '/developer-docs')
+        const link = wrapper.get('a[href="/developer-docs/"]')
         expect(link?.text()).toBe('openPlatform.docs')
       } finally {
         wrapper.unmount()

@@ -87,6 +87,9 @@ func (s *FrontendServer) InvalidateCache() {
 func (s *FrontendServer) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
+		if serveDeveloperDocs(c, s.distFS, s.fileServer) {
+			return
+		}
 
 		// Skip API routes
 		if shouldBypassEmbeddedFrontend(path) {
@@ -115,6 +118,67 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 		s.fileServer.ServeHTTP(c.Writer, c.Request)
 		c.Abort()
 	}
+}
+
+// serveDeveloperDocs 为静态文档解析无扩展名的章节 URL，以及文档自己的 404 页面。
+func serveDeveloperDocs(c *gin.Context, dist fs.FS, files http.Handler) bool {
+	const root = "/developer-docs"
+	request := c.Request
+	urlPath := request.URL.Path
+	if urlPath == root {
+		target := root + "/"
+		if request.URL.RawQuery != "" {
+			target += "?" + request.URL.RawQuery
+		}
+		c.Redirect(http.StatusPermanentRedirect, target)
+		c.Abort()
+		return true
+	}
+	if !strings.HasPrefix(urlPath, root+"/") {
+		return false
+	}
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		c.Header("Allow", "GET, HEAD")
+		c.AbortWithStatus(http.StatusMethodNotAllowed)
+		return true
+	}
+
+	name := strings.TrimPrefix(urlPath, "/")
+	switch {
+	case urlPath == root+"/":
+		name += "index.html"
+	case !strings.Contains(filepath.Base(name), "."):
+		name = strings.TrimSuffix(name, "/") + ".html"
+	}
+	if fs.ValidPath(name) && !strings.Contains(name, "\\") && !strings.HasSuffix(name, ".html") {
+		if entry, err := fs.Stat(dist, name); err == nil && !entry.IsDir() {
+			applyStaticAssetCacheHeaders(c.Writer.Header(), name)
+			files.ServeHTTP(c.Writer, request)
+			c.Abort()
+			return true
+		}
+	}
+
+	status := http.StatusOK
+	content, err := fs.ReadFile(dist, name)
+	if err != nil || !strings.HasSuffix(name, ".html") || strings.Contains(name, "\\") {
+		status = http.StatusNotFound
+		content, err = fs.ReadFile(dist, "developer-docs/404.html")
+	}
+	if err != nil {
+		c.AbortWithStatus(http.StatusNotFound)
+		return true
+	}
+	applyHTMLNoCacheHeaders(c.Writer.Header())
+	content = replaceNoncePlaceholder(content, middleware.GetNonceFromContext(c))
+	if request.Method == http.MethodHead {
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.Status(status)
+	} else {
+		c.Data(status, "text/html; charset=utf-8", content)
+	}
+	c.Abort()
+	return true
 }
 
 func (s *FrontendServer) fileExists(path string) bool {
@@ -317,6 +381,9 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
+		if serveDeveloperDocs(c, distFS, fileServer) {
+			return
+		}
 
 		if shouldBypassEmbeddedFrontend(path) {
 			c.Next()

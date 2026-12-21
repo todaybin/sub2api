@@ -2,18 +2,11 @@
 <template>
   <TablePageLayout class="speech-accounts-layout">
     <template #actions>
-      <form class="flex flex-wrap items-center gap-3" @submit.prevent="search">
-        <input v-model.trim="draftSearch" class="input min-w-0 flex-1 sm:max-w-72"
-          :aria-label="t('speech.accountSearch')" :placeholder="t('speech.accountSearch')" maxlength="100" />
-        <select v-model="provider" class="input w-auto" :aria-label="t('speech.provider')" @change="search">
-          <option value="">{{ t('speech.allProviders') }}</option>
-          <option value="aliyun">{{ t('speech.aliyun') }}</option>
-          <option value="volcengine">{{ t('speech.volcengine') }}</option>
-        </select>
-        <button type="submit" class="btn btn-secondary">
-          <Icon name="search" size="sm" class="pointer-events-none mr-1.5" />{{ t('speech.search') }}
-        </button>
-        <div class="ml-auto flex items-center gap-2">
+      <div class="grid w-full grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center">
+        <SearchInput v-model="draftSearch" class="col-span-2 sm:w-52" :placeholder="t('speech.accountSearch')" @search="search" />
+        <Select v-model="provider" class="min-w-0 sm:w-40" :options="providerOptions" :searchable="false"
+          :aria-label="t('speech.provider')" @change="search" />
+        <div class="col-span-2 ml-auto flex items-center gap-2">
           <button type="button" class="btn btn-secondary" :disabled="loading"
             :aria-label="t('speech.reload')" :title="t('speech.reload')" @click="load(page)">
             <Icon name="refresh" size="sm" class="pointer-events-none" />
@@ -22,7 +15,7 @@
             <Icon name="plus" size="sm" class="pointer-events-none mr-1.5" />{{ t('admin.accounts.createAccount') }}
           </button>
         </div>
-      </form>
+      </div>
       <p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
       <p role="status" class="mt-3 text-sm text-primary-700 empty:mt-0 dark:text-primary-300">{{ saved }}</p>
     </template>
@@ -34,6 +27,7 @@
         <template #cell-provider="{ row }">{{ t('speech.' + row.provider) }}</template>
         <template #cell-kinds="{ row }">
           {{ row.kinds.map((kind: string) => t('speech.' + kind)).join(' / ') }}
+          <span v-if="row.provider === 'aliyun' && row.kinds.includes('asr')" class="block text-xs text-gray-500">{{ t(row.engine === 'dashscope' ? 'speech.dashscopeAsr' : 'speech.aliyunAsr') }}</span>
         </template>
         <template #cell-status="{ row }">
           <span class="badge" :class="row.status === 'active' ? 'badge-success' : 'badge-gray'">
@@ -69,6 +63,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
+import Select from '@/components/common/Select.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { speechAPI, type SpeechAccount, type SpeechProvider } from '@/api/speech'
 import SpeechAccountDialog from './SpeechAccountDialog.vue'
@@ -85,6 +81,10 @@ const columns = computed(() => [
 const accounts = ref<SpeechAccount[]>([])
 const draftSearch = ref('')
 const provider = ref<SpeechProvider | ''>('')
+const providerOptions = computed(() => [
+  { value: '', label: t('speech.allProviders') },
+  ...['aliyun', 'volcengine'].map(value => ({ value, label: t('speech.' + value) })),
+])
 const loading = ref(false)
 const page = ref(1)
 const hasMore = ref(false)
@@ -115,7 +115,7 @@ async function load(nextPage: number) {
 }
 
 function search() {
-  activeSearch = draftSearch.value
+  activeSearch = draftSearch.value.trim().slice(0, 100)
   accounts.value = []
   page.value = 1
   hasMore.value = false

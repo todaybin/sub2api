@@ -41,14 +41,8 @@ func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
 		speechError(c, 400, "TTS_VOICE_INVALID")
 		return
 	}
-	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
-	if err != nil {
-		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
-		return
-	}
-	slots, e := h.speechSlots(c, key, session.Model.AccountID, credentials.MaxConcurrency)
-	if e != nil {
-		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+	adapter, credentials, slots := h.selectSpeechSupplier(c, store, session, key)
+	if slots == nil {
 		return
 	}
 	defer slots()
@@ -59,7 +53,7 @@ func (h *OpenAIGatewayHandler) SpeechSynthesis(c *gin.Context) {
 	c.Header("X-Speech-Sample-Rate", "16000")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 110*time.Second)
 	defer cancel()
-	err = h.runSpeechMeterWithContext(c.Request.Context(), ctx, store, session, key, speechSynthesisEstimate(session.Model, units), func(ctx context.Context) (float64, error) {
+	err := h.runSpeechMeterWithContext(c.Request.Context(), ctx, store, session, key, speechSynthesisEstimate(session.Model, units), func(ctx context.Context) (float64, error) {
 		output := speechSynthesisSink(c.Request.Context(), func(data []byte) error {
 			if _, err := c.Writer.Write(data); err != nil {
 				return err

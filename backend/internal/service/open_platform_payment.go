@@ -57,10 +57,11 @@ type OpenPlatformRechargeOrder struct {
 }
 
 type openPlatformOrderSnapshot struct {
-	appID      int64
-	input      OpenPlatformRechargeInput
-	pkg        OpenPlatformPackage
-	siteOrigin string
+	appID                           int64
+	input                           OpenPlatformRechargeInput
+	pkg                             OpenPlatformPackage
+	siteOrigin                      string
+	authenticatedWithApplicationKey bool
 }
 
 const openPlatformPackageFields = "id,name,price::text,currency,points::text,sort_order,enabled"
@@ -216,8 +217,17 @@ func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context, package
 	return methods, nil
 }
 
-func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app OpenPlatformApplication, input OpenPlatformRechargeInput, req CreateOrderRequest) (OpenPlatformRechargeOrder, error) {
+func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app OpenPlatformApplication, input OpenPlatformRechargeInput, req CreateOrderRequest, authenticatedWithApplicationKey bool) (OpenPlatformRechargeOrder, error) {
 	var order OpenPlatformRechargeOrder
+	if !authenticatedWithApplicationKey {
+		cfg, err := s.configService.GetPaymentConfig(ctx)
+		if err != nil {
+			return order, err
+		}
+		if cfg.APIOnly {
+			return order, errPaymentAPIOnly
+		}
+	}
 	if !openPlatformNumber.MatchString(input.Number) || input.PackageID <= 0 {
 		return order, errOpenPlatformInvalid
 	}
@@ -260,7 +270,7 @@ func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app Ope
 		return order, err
 	}
 	site, _ := url.Parse(siteURL)
-	req.OpenPlatformOrder = &openPlatformOrderSnapshot{appID: app.ID, input: input, pkg: pkg, siteOrigin: site.Scheme + "://" + site.Host}
+	req.OpenPlatformOrder = &openPlatformOrderSnapshot{appID: app.ID, input: input, pkg: pkg, siteOrigin: site.Scheme + "://" + site.Host, authenticatedWithApplicationKey: authenticatedWithApplicationKey}
 	result, err := s.CreateOrder(ctx, req)
 	if err != nil {
 		if err == errOpenPlatformConflict {

@@ -139,17 +139,17 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
   ],
   alipay: [
     { key: 'appId', label: 'App ID', sensitive: false },
-    { key: 'privateKey', label: '', sensitive: true },
-    { key: 'publicKey', label: '', sensitive: true },
+    { key: 'privateKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.alipayPrivateKeyHint' },
+    { key: 'publicKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.alipayPublicKeyHint' },
   ],
   wxpay: [
     { key: 'appId', label: 'App ID', sensitive: false },
     { key: 'mchId', label: '', sensitive: false },
-    { key: 'privateKey', label: '', sensitive: true },
+    { key: 'privateKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.wxpayPrivateKeyHint' },
     { key: 'apiV3Key', label: '', sensitive: true },
-    { key: 'certSerial', label: '', sensitive: false },
-    { key: 'publicKey', label: '', sensitive: true },
-    { key: 'publicKeyId', label: '', sensitive: false },
+    { key: 'certSerial', label: '', sensitive: false, hintKey: 'admin.settings.payment.wxpayCertSerialHint' },
+    { key: 'publicKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.wxpayPublicKeyHint' },
+    { key: 'publicKeyId', label: '', sensitive: false, hintKey: 'admin.settings.payment.wxpayPublicKeyIdHint' },
   ],
   stripe: [
     { key: 'secretKey', label: '', sensitive: true },

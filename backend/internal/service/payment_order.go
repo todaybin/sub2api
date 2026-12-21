@@ -21,6 +21,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+var errPaymentAPIOnly = infraerrors.Forbidden("PAYMENT_API_ONLY", "仅允许使用开放平台应用密钥创建支付订单")
+
 // --- Order Creation ---
 
 func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest) (*CreateOrderResponse, error) {
@@ -36,6 +38,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	if !cfg.Enabled {
 		return nil, infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
+	}
+	if cfg.APIOnly && (req.OpenPlatformOrder == nil || !req.OpenPlatformOrder.authenticatedWithApplicationKey) {
+		return nil, errPaymentAPIOnly
 	}
 	plan, err := s.validateOrderInput(ctx, req, cfg)
 	if err != nil {

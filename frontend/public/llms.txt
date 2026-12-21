@@ -1,0 +1,20 @@
+# 开放平台开发文档
+
+> 面向第三方开发者的模型调用与积分结算文档。覆盖应用开通、权限、模型接口、免登录充值、子商户积分及账单回调。
+
+服务基地址为 https://ai.zoomtk.com。应用服务端使用应用密钥。应用申请、密钥签发及个人分组查询使用登录会话。免登录支付和语音执行使用对应的短期票据。模型以应用绑定分组返回的目录为准。管理员操作需要管理员会话。
+
+## 接口参考
+
+- [完整接口清单](https://ai.zoomtk.com/developer-docs/endpoints.md): 按调用凭据列举 HTTP 方法、请求路径、权限和用途，含兼容别名。
+- [OpenAPI JSON](https://ai.zoomtk.com/developer-docs/open-platform.openapi.json): 导入工具或生成客户端时使用的机器可读接口定义。
+- [应用密钥、权限和错误码](https://ai.zoomtk.com/developer-docs/reference.md): 应用总钱包、子商户、充值、账单、事件与回调。
+- [用户中心与管理员](https://ai.zoomtk.com/developer-docs/administration.md): 应用维护权限与管理入口。
+
+## 接入指南
+
+- [开通应用与签发密钥](https://ai.zoomtk.com/developer-docs/quick-start.md): 注册、应用审批、密钥签发和查询模型。
+- [模型调用](https://ai.zoomtk.com/developer-docs/inference.md): 文本、图片、视频、语音及外部用户标识。
+- [套餐、二维码与支付](https://ai.zoomtk.com/developer-docs/payment.md): 查询在售套餐、创建订单、获取支付二维码和确认积分到账。
+- [子商户与用量](https://ai.zoomtk.com/developer-docs/wallets.md): 总钱包扣费、子商户积分划拨和独立用量查询。
+- [账单回调](https://ai.zoomtk.com/developer-docs/webhooks.md): 事件签名、投递重试和主动补拉。

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Sub2API 开放平台",
+    "title": "开放平台 API",
     "version": "1.0.0",
     "description": "应用钱包、直推子商户、免登录充值及计费事件。管理接口使用 code/message/data。业务单号作为幂等依据。模型字段遵循原生协议。"
   },
@@ -1049,7 +1049,8 @@
             }
           }
         },
-        "x-required-scope": "recharge"
+        "x-required-scope": "recharge",
+        "description": "使用带 recharge 权限的应用密钥创建套餐充值订单。仅允许接口下单模式开启时仍可调用。"
       }
     },
     "/api/v1/open-platform/recharge-orders/{order_id}": {
@@ -1821,8 +1822,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/wallet": {
@@ -1887,8 +1887,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/wallet/ledger": {
@@ -1964,8 +1963,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users": {
@@ -2041,8 +2039,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       },
       "post": {
         "summary": "绑定直推用户",
@@ -2115,8 +2112,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "merchants:manage"
+        }
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users/{merchant_id}": {
@@ -2191,8 +2187,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       },
       "patch": {
         "summary": "启用或停用子商户",
@@ -2283,8 +2278,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "merchants:manage"
+        }
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users/{merchant_id}/wallet": {
@@ -2359,8 +2353,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users/{merchant_id}/ledger": {
@@ -2446,8 +2439,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users/{merchant_id}/allocate": {
@@ -2532,8 +2524,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "points:transfer"
+        }
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/users/{merchant_id}/reclaim": {
@@ -2618,8 +2609,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "points:transfer"
+        }
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/payment-methods": {
@@ -2697,8 +2687,7 @@
             },
             "description": "按已上架套餐金额筛选支付方式"
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/recharge-packages": {
@@ -2775,7 +2764,6 @@
             }
           }
         ],
-        "x-required-scope": "recharge",
         "description": "读取管理员已上架的人民币充值套装包。"
       }
     },
@@ -2875,8 +2863,7 @@
               "type": "string"
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       },
       "post": {
         "summary": "创建免登录充值订单",
@@ -2917,6 +2904,16 @@
               }
             }
           },
+          "403": {
+            "description": "仅允许应用密钥下单（PAYMENT_API_ONLY），或调用方权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "default": {
             "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
             "content": {
@@ -2950,7 +2947,7 @@
             }
           }
         },
-        "x-required-scope": "recharge"
+        "description": "仅允许接口下单时，登录会话创建订单会返回 HTTP 403，业务原因是 PAYMENT_API_ONLY。请使用有 recharge 权限的应用密钥调用 POST /api/v1/open-platform/recharge-orders。"
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/recharge-orders/{order_id}": {
@@ -3025,8 +3022,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/recharge-orders/{order_id}/verify": {
@@ -3101,8 +3097,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/usage": {
@@ -3236,8 +3231,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/usage/summary": {
@@ -3360,8 +3354,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/usage/{usage_id}": {
@@ -3459,8 +3452,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/events": {
@@ -3533,8 +3525,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/billing-webhook": {
@@ -3599,8 +3590,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "webhook:manage"
+        ]
       },
       "put": {
         "summary": "保存账单推送配置",
@@ -3673,8 +3663,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "webhook:manage"
+        }
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/billing-webhook/deliveries": {
@@ -3750,8 +3739,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "webhook:manage"
+        ]
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/eligible-users": {
@@ -4116,8 +4104,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/wallet": {
@@ -4182,8 +4169,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/wallet/ledger": {
@@ -4259,8 +4245,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "app:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users": {
@@ -4336,8 +4321,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       },
       "post": {
         "summary": "绑定直推用户",
@@ -4410,8 +4394,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "merchants:manage"
+        }
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users/{merchant_id}": {
@@ -4486,8 +4469,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       },
       "patch": {
         "summary": "启用或停用子商户",
@@ -4578,8 +4560,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "merchants:manage"
+        }
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users/{merchant_id}/wallet": {
@@ -4654,8 +4635,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users/{merchant_id}/ledger": {
@@ -4741,8 +4721,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "merchants:manage"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users/{merchant_id}/allocate": {
@@ -4827,8 +4806,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "points:transfer"
+        }
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/users/{merchant_id}/reclaim": {
@@ -4913,8 +4891,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "points:transfer"
+        }
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/payment-methods": {
@@ -4992,8 +4969,7 @@
             },
             "description": "按已上架套餐金额筛选支付方式"
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/recharge-packages": {
@@ -5070,7 +5046,6 @@
             }
           }
         ],
-        "x-required-scope": "recharge",
         "description": "读取管理员已上架的人民币充值套装包。"
       }
     },
@@ -5170,8 +5145,7 @@
               "type": "string"
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       },
       "post": {
         "summary": "创建免登录充值订单",
@@ -5212,6 +5186,16 @@
               }
             }
           },
+          "403": {
+            "description": "仅允许应用密钥下单（PAYMENT_API_ONLY），或调用方权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "default": {
             "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
             "content": {
@@ -5245,7 +5229,7 @@
             }
           }
         },
-        "x-required-scope": "recharge"
+        "description": "仅允许接口下单时，登录会话创建订单会返回 HTTP 403，业务原因是 PAYMENT_API_ONLY。请使用有 recharge 权限的应用密钥调用 POST /api/v1/open-platform/recharge-orders。"
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/recharge-orders/{order_id}": {
@@ -5320,8 +5304,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/recharge-orders/{order_id}/verify": {
@@ -5396,8 +5379,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "recharge"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/usage": {
@@ -5531,8 +5513,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/usage/summary": {
@@ -5655,8 +5636,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/usage/{usage_id}": {
@@ -5754,8 +5734,7 @@
             },
             "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/events": {
@@ -5828,8 +5807,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "usage:read"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/billing-webhook": {
@@ -5894,8 +5872,7 @@
               "minimum": 1
             }
           }
-        ],
-        "x-required-scope": "webhook:manage"
+        ]
       },
       "put": {
         "summary": "保存账单推送配置",
@@ -5968,8 +5945,7 @@
               }
             }
           }
-        },
-        "x-required-scope": "webhook:manage"
+        }
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/billing-webhook/deliveries": {
@@ -6045,8 +6021,7 @@
               "minimum": 0
             }
           }
-        ],
-        "x-required-scope": "webhook:manage"
+        ]
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/eligible-users": {
@@ -6846,11 +6821,97 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "获取当前应用已绑定的模型分组",
+        "operationId": "get__api_v1_admin_open_platform_applications_app_id_inference_group",
+        "tags": [
+          "管理员"
+        ],
+        "security": [
+          {
+            "adminJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "name",
+                            "platform"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "platform": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "需要 app:read。未绑定时 data 为 null。",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
       }
     },
     "/api/v1/admin/open-platform/recharge-packages": {
       "get": {
-        "summary": "管理员/recharge-packages",
+        "summary": "列出开放平台充值套餐",
         "operationId": "get__api_v1_admin_open_platform_recharge_packages",
         "tags": [
           "管理员"
@@ -6914,7 +6975,7 @@
         ]
       },
       "post": {
-        "summary": "管理员/recharge-packages",
+        "summary": "创建开放平台充值套餐",
         "operationId": "post__api_v1_admin_open_platform_recharge_packages",
         "tags": [
           "管理员"
@@ -7003,7 +7064,7 @@
     },
     "/api/v1/admin/open-platform/recharge-packages/{package_id}": {
       "get": {
-        "summary": "管理员/recharge-packages/{package_id}",
+        "summary": "查询充值套餐详情",
         "operationId": "get__api_v1_admin_open_platform_recharge_packages__package_id_",
         "tags": [
           "管理员"
@@ -7066,7 +7127,7 @@
         ]
       },
       "patch": {
-        "summary": "管理员/recharge-packages/{package_id}",
+        "summary": "修改套餐金额和积分",
         "operationId": "patch__api_v1_admin_open_platform_recharge_packages__package_id_",
         "tags": [
           "管理员"
@@ -7167,7 +7228,7 @@
     },
     "/api/v1/admin/open-platform/recharge-orders": {
       "get": {
-        "summary": "管理员/recharge-orders",
+        "summary": "查询开放平台充值订单",
         "operationId": "get__api_v1_admin_open_platform_recharge_orders",
         "tags": [
           "管理员"
@@ -7256,7 +7317,7 @@
     },
     "/api/v1/admin/open-platform/recharge-orders/{order_id}/verify": {
       "post": {
-        "summary": "管理员/recharge-orders/{order_id}/verify",
+        "summary": "向支付渠道核验订单",
         "operationId": "post__api_v1_admin_open_platform_recharge_orders__order_id__verify",
         "tags": [
           "管理员"
@@ -7321,7 +7382,7 @@
     },
     "/api/v1/admin/open-platform/recharge-orders/{order_id}/retry": {
       "post": {
-        "summary": "管理员/recharge-orders/{order_id}/retry",
+        "summary": "重试已付款订单入账",
         "operationId": "post__api_v1_admin_open_platform_recharge_orders__order_id__retry",
         "tags": [
           "管理员"
@@ -7386,7 +7447,7 @@
     },
     "/api/v1/admin/open-platform/recharge-orders/{order_id}/refund": {
       "post": {
-        "summary": "管理员/recharge-orders/{order_id}/refund",
+        "summary": "发起充值订单退款",
         "operationId": "post__api_v1_admin_open_platform_recharge_orders__order_id__refund",
         "tags": [
           "管理员"
@@ -7467,7 +7528,7 @@
     },
     "/api/v1/admin/open-platform/recharge-orders/{order_id}/refund/query": {
       "post": {
-        "summary": "管理员/recharge-orders/{order_id}/refund/query",
+        "summary": "查询充值订单退款结果",
         "operationId": "post__api_v1_admin_open_platform_recharge_orders__order_id__refund_query",
         "tags": [
           "管理员"
@@ -7820,7 +7881,7 @@
     },
     "/v1/responses": {
       "get": {
-        "summary": "模型接口 /v1/responses",
+        "summary": "建立 Responses WebSocket 连接",
         "operationId": "get__v1_responses",
         "tags": [
           "模型调用"
@@ -7875,7 +7936,7 @@
         "description": "WebSocket Upgrade，续接使用原始调用标识。"
       },
       "post": {
-        "summary": "模型接口 /v1/responses",
+        "summary": "生成 Responses 响应，支持流式输出",
         "operationId": "post__v1_responses",
         "tags": [
           "模型调用"
@@ -7948,7 +8009,7 @@
     },
     "/responses": {
       "get": {
-        "summary": "模型接口 /responses",
+        "summary": "建立 Responses WebSocket 连接（兼容路径）",
         "operationId": "get__responses",
         "tags": [
           "模型调用"
@@ -8001,11 +8062,83 @@
         ],
         "x-required-scope": "inference",
         "description": "WebSocket Upgrade，续接使用原始调用标识。"
+      },
+      "post": {
+        "summary": "生成 Responses 响应，支持流式输出（兼容路径）",
+        "operationId": "post__responses",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/responses。"
       }
     },
     "/backend-api/codex/responses": {
       "get": {
-        "summary": "模型接口 /backend-api/codex/responses",
+        "summary": "建立 Responses WebSocket 连接（兼容路径）",
         "operationId": "get__backend_api_codex_responses",
         "tags": [
           "模型调用"
@@ -8058,11 +8191,83 @@
         ],
         "x-required-scope": "inference",
         "description": "WebSocket Upgrade，续接使用原始调用标识。"
+      },
+      "post": {
+        "summary": "生成 Responses 响应，支持流式输出（兼容路径）",
+        "operationId": "post__backend_api_codex_responses",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/responses。"
       }
     },
     "/v1/live": {
       "post": {
-        "summary": "模型接口 /v1/live",
+        "summary": "创建实时会话",
         "operationId": "post__v1_live",
         "tags": [
           "模型调用"
@@ -8172,7 +8377,7 @@
     },
     "/v1/live/{call_id}": {
       "get": {
-        "summary": "模型接口 /v1/live/{call_id}",
+        "summary": "连接实时会话的 Sideband WebSocket",
         "operationId": "get__v1_live__call_id_",
         "tags": [
           "模型调用"
@@ -8237,7 +8442,7 @@
     },
     "/backend-api/codex/realtime/calls": {
       "post": {
-        "summary": "模型接口 /backend-api/codex/realtime/calls",
+        "summary": "创建实时会话（兼容路径）",
         "operationId": "post__backend_api_codex_realtime_calls",
         "tags": [
           "模型调用"
@@ -8347,7 +8552,7 @@
     },
     "/backend-api/codex/{call_id}": {
       "get": {
-        "summary": "模型接口 /backend-api/codex/{call_id}",
+        "summary": "连接实时会话的 Sideband WebSocket（兼容路径）",
         "operationId": "get__backend_api_codex__call_id_",
         "tags": [
           "模型调用"
@@ -8412,7 +8617,7 @@
     },
     "/v1beta/cachedContents": {
       "get": {
-        "summary": "模型接口 /v1beta/cachedContents",
+        "summary": "列出上下文缓存",
         "operationId": "get__v1beta_cachedContents",
         "tags": [
           "模型调用"
@@ -8473,7 +8678,7 @@
         "x-required-scope": "inference"
       },
       "post": {
-        "summary": "模型接口 /v1beta/cachedContents",
+        "summary": "创建上下文缓存",
         "operationId": "post__v1beta_cachedContents",
         "tags": [
           "模型调用"
@@ -8546,7 +8751,7 @@
     },
     "/v1beta/cachedContents/{cache_id}": {
       "get": {
-        "summary": "模型接口 /v1beta/cachedContents/{cache_id}",
+        "summary": "查询上下文缓存",
         "operationId": "get__v1beta_cachedContents__cache_id_",
         "tags": [
           "模型调用"
@@ -8615,7 +8820,7 @@
         "x-required-scope": "inference"
       },
       "patch": {
-        "summary": "模型接口 /v1beta/cachedContents/{cache_id}",
+        "summary": "更新上下文缓存",
         "operationId": "patch__v1beta_cachedContents__cache_id_",
         "tags": [
           "模型调用"
@@ -8694,7 +8899,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /v1beta/cachedContents/{cache_id}",
+        "summary": "删除上下文缓存",
         "operationId": "delete__v1beta_cachedContents__cache_id_",
         "tags": [
           "模型调用"
@@ -8765,7 +8970,7 @@
     },
     "/v1/videos": {
       "post": {
-        "summary": "模型接口 /v1/videos",
+        "summary": "提交视频生成任务",
         "operationId": "post__v1_videos",
         "tags": [
           "模型调用"
@@ -8838,7 +9043,7 @@
     },
     "/v1/videos/{request_id}": {
       "get": {
-        "summary": "模型接口 /v1/videos/{request_id}",
+        "summary": "查询视频任务状态",
         "operationId": "get__v1_videos__request_id_",
         "tags": [
           "模型调用"
@@ -8909,7 +9114,7 @@
     },
     "/v1/videos/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /v1/videos/{request_id}/content",
+        "summary": "下载成品视频",
         "operationId": "get__v1_videos__request_id__content",
         "tags": [
           "模型调用"
@@ -8980,7 +9185,7 @@
     },
     "/v1/videos/generations": {
       "post": {
-        "summary": "模型接口 /v1/videos/generations",
+        "summary": "提交视频生成任务",
         "operationId": "post__v1_videos_generations",
         "tags": [
           "模型调用"
@@ -9053,7 +9258,7 @@
     },
     "/v1/videos/generations/{request_id}": {
       "get": {
-        "summary": "模型接口 /v1/videos/generations/{request_id}",
+        "summary": "查询视频任务状态",
         "operationId": "get__v1_videos_generations__request_id_",
         "tags": [
           "模型调用"
@@ -9124,7 +9329,7 @@
     },
     "/v1/videos/generations/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /v1/videos/generations/{request_id}/content",
+        "summary": "下载成品视频",
         "operationId": "get__v1_videos_generations__request_id__content",
         "tags": [
           "模型调用"
@@ -9195,7 +9400,7 @@
     },
     "/v1/videos/edits": {
       "post": {
-        "summary": "模型接口 /v1/videos/edits",
+        "summary": "提交视频编辑任务",
         "operationId": "post__v1_videos_edits",
         "tags": [
           "模型调用"
@@ -9268,7 +9473,7 @@
     },
     "/v1/videos/edits/{request_id}": {
       "get": {
-        "summary": "模型接口 /v1/videos/edits/{request_id}",
+        "summary": "查询视频任务状态",
         "operationId": "get__v1_videos_edits__request_id_",
         "tags": [
           "模型调用"
@@ -9339,7 +9544,7 @@
     },
     "/v1/videos/edits/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /v1/videos/edits/{request_id}/content",
+        "summary": "下载成品视频",
         "operationId": "get__v1_videos_edits__request_id__content",
         "tags": [
           "模型调用"
@@ -9410,7 +9615,7 @@
     },
     "/v1/videos/extensions": {
       "post": {
-        "summary": "模型接口 /v1/videos/extensions",
+        "summary": "提交视频续写任务",
         "operationId": "post__v1_videos_extensions",
         "tags": [
           "模型调用"
@@ -9483,7 +9688,7 @@
     },
     "/v1/videos/extensions/{request_id}": {
       "get": {
-        "summary": "模型接口 /v1/videos/extensions/{request_id}",
+        "summary": "查询视频任务状态",
         "operationId": "get__v1_videos_extensions__request_id_",
         "tags": [
           "模型调用"
@@ -9554,7 +9759,7 @@
     },
     "/v1/videos/extensions/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /v1/videos/extensions/{request_id}/content",
+        "summary": "下载成品视频",
         "operationId": "get__v1_videos_extensions__request_id__content",
         "tags": [
           "模型调用"
@@ -9625,7 +9830,7 @@
     },
     "/videos": {
       "post": {
-        "summary": "模型接口 /videos",
+        "summary": "提交视频生成任务（兼容路径）",
         "operationId": "post__videos",
         "tags": [
           "模型调用"
@@ -9698,7 +9903,7 @@
     },
     "/videos/{request_id}": {
       "get": {
-        "summary": "模型接口 /videos/{request_id}",
+        "summary": "查询视频任务状态（兼容路径）",
         "operationId": "get__videos__request_id_",
         "tags": [
           "模型调用"
@@ -9769,7 +9974,7 @@
     },
     "/videos/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /videos/{request_id}/content",
+        "summary": "下载成品视频（兼容路径）",
         "operationId": "get__videos__request_id__content",
         "tags": [
           "模型调用"
@@ -9840,7 +10045,7 @@
     },
     "/videos/generations": {
       "post": {
-        "summary": "模型接口 /videos/generations",
+        "summary": "提交视频生成任务（兼容路径）",
         "operationId": "post__videos_generations",
         "tags": [
           "模型调用"
@@ -9913,7 +10118,7 @@
     },
     "/videos/generations/{request_id}": {
       "get": {
-        "summary": "模型接口 /videos/generations/{request_id}",
+        "summary": "查询视频任务状态（兼容路径）",
         "operationId": "get__videos_generations__request_id_",
         "tags": [
           "模型调用"
@@ -9984,7 +10189,7 @@
     },
     "/videos/generations/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /videos/generations/{request_id}/content",
+        "summary": "下载成品视频（兼容路径）",
         "operationId": "get__videos_generations__request_id__content",
         "tags": [
           "模型调用"
@@ -10055,7 +10260,7 @@
     },
     "/videos/edits": {
       "post": {
-        "summary": "模型接口 /videos/edits",
+        "summary": "提交视频编辑任务（兼容路径）",
         "operationId": "post__videos_edits",
         "tags": [
           "模型调用"
@@ -10128,7 +10333,7 @@
     },
     "/videos/edits/{request_id}": {
       "get": {
-        "summary": "模型接口 /videos/edits/{request_id}",
+        "summary": "查询视频任务状态（兼容路径）",
         "operationId": "get__videos_edits__request_id_",
         "tags": [
           "模型调用"
@@ -10199,7 +10404,7 @@
     },
     "/videos/edits/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /videos/edits/{request_id}/content",
+        "summary": "下载成品视频（兼容路径）",
         "operationId": "get__videos_edits__request_id__content",
         "tags": [
           "模型调用"
@@ -10270,7 +10475,7 @@
     },
     "/videos/extensions": {
       "post": {
-        "summary": "模型接口 /videos/extensions",
+        "summary": "提交视频续写任务（兼容路径）",
         "operationId": "post__videos_extensions",
         "tags": [
           "模型调用"
@@ -10343,7 +10548,7 @@
     },
     "/videos/extensions/{request_id}": {
       "get": {
-        "summary": "模型接口 /videos/extensions/{request_id}",
+        "summary": "查询视频任务状态（兼容路径）",
         "operationId": "get__videos_extensions__request_id_",
         "tags": [
           "模型调用"
@@ -10414,7 +10619,7 @@
     },
     "/videos/extensions/{request_id}/content": {
       "get": {
-        "summary": "模型接口 /videos/extensions/{request_id}/content",
+        "summary": "下载成品视频（兼容路径）",
         "operationId": "get__videos_extensions__request_id__content",
         "tags": [
           "模型调用"
@@ -10485,7 +10690,7 @@
     },
     "/api/v3/contents/generations/tasks": {
       "post": {
-        "summary": "模型接口 /api/v3/contents/generations/tasks",
+        "summary": "提交 Seedance 视频任务",
         "operationId": "post__api_v3_contents_generations_tasks",
         "tags": [
           "模型调用"
@@ -10558,7 +10763,7 @@
     },
     "/api/v3/contents/generations/tasks/{task_id}": {
       "get": {
-        "summary": "模型接口 /api/v3/contents/generations/tasks/{task_id}",
+        "summary": "查询 Seedance 视频任务",
         "operationId": "get__api_v3_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -10627,7 +10832,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /api/v3/contents/generations/tasks/{task_id}",
+        "summary": "删除 Seedance 视频任务",
         "operationId": "delete__api_v3_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -10698,7 +10903,7 @@
     },
     "/v3/contents/generations/tasks": {
       "post": {
-        "summary": "模型接口 /v3/contents/generations/tasks",
+        "summary": "提交 Seedance 视频任务（兼容路径）",
         "operationId": "post__v3_contents_generations_tasks",
         "tags": [
           "模型调用"
@@ -10771,7 +10976,7 @@
     },
     "/v3/contents/generations/tasks/{task_id}": {
       "get": {
-        "summary": "模型接口 /v3/contents/generations/tasks/{task_id}",
+        "summary": "查询 Seedance 视频任务（兼容路径）",
         "operationId": "get__v3_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -10840,7 +11045,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /v3/contents/generations/tasks/{task_id}",
+        "summary": "删除 Seedance 视频任务（兼容路径）",
         "operationId": "delete__v3_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -10911,7 +11116,7 @@
     },
     "/v1/contents/generations/tasks": {
       "post": {
-        "summary": "模型接口 /v1/contents/generations/tasks",
+        "summary": "提交 Seedance 视频任务（兼容路径）",
         "operationId": "post__v1_contents_generations_tasks",
         "tags": [
           "模型调用"
@@ -10984,7 +11189,7 @@
     },
     "/v1/contents/generations/tasks/{task_id}": {
       "get": {
-        "summary": "模型接口 /v1/contents/generations/tasks/{task_id}",
+        "summary": "查询 Seedance 视频任务（兼容路径）",
         "operationId": "get__v1_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -11053,7 +11258,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /v1/contents/generations/tasks/{task_id}",
+        "summary": "删除 Seedance 视频任务（兼容路径）",
         "operationId": "delete__v1_contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -11124,7 +11329,7 @@
     },
     "/contents/generations/tasks": {
       "post": {
-        "summary": "模型接口 /contents/generations/tasks",
+        "summary": "提交 Seedance 视频任务（兼容路径）",
         "operationId": "post__contents_generations_tasks",
         "tags": [
           "模型调用"
@@ -11197,7 +11402,7 @@
     },
     "/contents/generations/tasks/{task_id}": {
       "get": {
-        "summary": "模型接口 /contents/generations/tasks/{task_id}",
+        "summary": "查询 Seedance 视频任务（兼容路径）",
         "operationId": "get__contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -11266,7 +11471,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /contents/generations/tasks/{task_id}",
+        "summary": "删除 Seedance 视频任务（兼容路径）",
         "operationId": "delete__contents_generations_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -11337,7 +11542,7 @@
     },
     "/v1/models": {
       "get": {
-        "summary": "模型接口 /v1/models",
+        "summary": "列出应用可见模型",
         "operationId": "get__v1_models",
         "tags": [
           "模型调用"
@@ -11400,7 +11605,7 @@
     },
     "/v1/models/{model}": {
       "get": {
-        "summary": "模型接口 /v1/models/{model}",
+        "summary": "查询指定模型",
         "operationId": "get__v1_models__model_",
         "tags": [
           "模型调用"
@@ -11471,7 +11676,7 @@
     },
     "/v1/chat/completions": {
       "post": {
-        "summary": "模型接口 /v1/chat/completions",
+        "summary": "生成 Chat Completions 对话响应",
         "operationId": "post__v1_chat_completions",
         "tags": [
           "模型调用"
@@ -11544,7 +11749,7 @@
     },
     "/v1/responses/{subpath}": {
       "post": {
-        "summary": "模型接口 /v1/responses/{subpath}",
+        "summary": "调用 Responses 子接口，如 input_tokens",
         "operationId": "post__v1_responses__subpath_",
         "tags": [
           "模型调用"
@@ -11625,7 +11830,7 @@
     },
     "/v1/messages": {
       "post": {
-        "summary": "模型接口 /v1/messages",
+        "summary": "生成 Messages 对话响应",
         "operationId": "post__v1_messages",
         "tags": [
           "模型调用"
@@ -11698,7 +11903,7 @@
     },
     "/v1/messages/count_tokens": {
       "post": {
-        "summary": "模型接口 /v1/messages/count_tokens",
+        "summary": "统计 Messages 输入 Token 数",
         "operationId": "post__v1_messages_count_tokens",
         "tags": [
           "模型调用"
@@ -11771,7 +11976,7 @@
     },
     "/v1/embeddings": {
       "post": {
-        "summary": "模型接口 /v1/embeddings",
+        "summary": "获取文本向量",
         "operationId": "post__v1_embeddings",
         "tags": [
           "模型调用"
@@ -11844,7 +12049,7 @@
     },
     "/v1/systemone": {
       "post": {
-        "summary": "模型接口 /v1/systemone",
+        "summary": "调用 System One 推理",
         "operationId": "post__v1_systemone",
         "tags": [
           "模型调用"
@@ -11917,7 +12122,7 @@
     },
     "/v1/alpha/search": {
       "post": {
-        "summary": "模型接口 /v1/alpha/search",
+        "summary": "使用 Alpha Search 检索",
         "operationId": "post__v1_alpha_search",
         "tags": [
           "模型调用"
@@ -11990,7 +12195,7 @@
     },
     "/v1/web_search": {
       "post": {
-        "summary": "模型接口 /v1/web_search",
+        "summary": "搜索网页",
         "operationId": "post__v1_web_search",
         "tags": [
           "模型调用"
@@ -12063,7 +12268,7 @@
     },
     "/v1/x_search": {
       "post": {
-        "summary": "模型接口 /v1/x_search",
+        "summary": "搜索 X 内容",
         "operationId": "post__v1_x_search",
         "tags": [
           "模型调用"
@@ -12136,7 +12341,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "summary": "模型接口 /v1/images/generations",
+        "summary": "同步生成图片",
         "operationId": "post__v1_images_generations",
         "tags": [
           "模型调用"
@@ -12209,7 +12414,7 @@
     },
     "/v1/images/edits": {
       "post": {
-        "summary": "模型接口 /v1/images/edits",
+        "summary": "同步编辑图片",
         "operationId": "post__v1_images_edits",
         "tags": [
           "模型调用"
@@ -12282,7 +12487,7 @@
     },
     "/v1/images/generations/async": {
       "post": {
-        "summary": "模型接口 /v1/images/generations/async",
+        "summary": "提交异步图片生成任务",
         "operationId": "post__v1_images_generations_async",
         "tags": [
           "模型调用"
@@ -12355,7 +12560,7 @@
     },
     "/v1/images/edits/async": {
       "post": {
-        "summary": "模型接口 /v1/images/edits/async",
+        "summary": "提交异步图片编辑任务",
         "operationId": "post__v1_images_edits_async",
         "tags": [
           "模型调用"
@@ -12428,7 +12633,7 @@
     },
     "/v1/images/tasks/{task_id}": {
       "get": {
-        "summary": "模型接口 /v1/images/tasks/{task_id}",
+        "summary": "查询异步图片任务与结果",
         "operationId": "get__v1_images_tasks__task_id_",
         "tags": [
           "模型调用"
@@ -12499,7 +12704,7 @@
     },
     "/v1/images/batches": {
       "post": {
-        "summary": "模型接口 /v1/images/batches",
+        "summary": "提交图片批处理",
         "operationId": "post__v1_images_batches",
         "tags": [
           "模型调用"
@@ -12570,7 +12775,7 @@
         "x-required-scope": "inference"
       },
       "get": {
-        "summary": "模型接口 /v1/images/batches",
+        "summary": "列出图片批处理任务",
         "operationId": "get__v1_images_batches",
         "tags": [
           "模型调用"
@@ -12633,7 +12838,7 @@
     },
     "/v1/images/batches/models": {
       "get": {
-        "summary": "模型接口 /v1/images/batches/models",
+        "summary": "列出支持图片批处理的模型",
         "operationId": "get__v1_images_batches_models",
         "tags": [
           "模型调用"
@@ -12696,7 +12901,7 @@
     },
     "/v1/images/batches/{id}": {
       "get": {
-        "summary": "模型接口 /v1/images/batches/{id}",
+        "summary": "查询图片批处理任务",
         "operationId": "get__v1_images_batches__id_",
         "tags": [
           "模型调用"
@@ -12765,7 +12970,7 @@
         "x-required-scope": "inference"
       },
       "delete": {
-        "summary": "模型接口 /v1/images/batches/{id}",
+        "summary": "删除图片批处理任务",
         "operationId": "delete__v1_images_batches__id_",
         "tags": [
           "模型调用"
@@ -12836,7 +13041,7 @@
     },
     "/v1/images/batches/{id}/items": {
       "get": {
-        "summary": "模型接口 /v1/images/batches/{id}/items",
+        "summary": "列出图片批处理任务子项",
         "operationId": "get__v1_images_batches__id__items",
         "tags": [
           "模型调用"
@@ -12907,7 +13112,7 @@
     },
     "/v1/images/batches/{id}/items/{custom_id}/content": {
       "get": {
-        "summary": "模型接口 /v1/images/batches/{id}/items/{custom_id}/content",
+        "summary": "下载指定批处理子项内容",
         "operationId": "get__v1_images_batches__id__items__custom_id__content",
         "tags": [
           "模型调用"
@@ -12986,7 +13191,7 @@
     },
     "/v1/images/batches/{id}/download": {
       "get": {
-        "summary": "模型接口 /v1/images/batches/{id}/download",
+        "summary": "下载图片批处理结果",
         "operationId": "get__v1_images_batches__id__download",
         "tags": [
           "模型调用"
@@ -13057,7 +13262,7 @@
     },
     "/v1/images/batches/{id}/cancel": {
       "post": {
-        "summary": "模型接口 /v1/images/batches/{id}/cancel",
+        "summary": "取消图片批处理任务",
         "operationId": "post__v1_images_batches__id__cancel",
         "tags": [
           "模型调用"
@@ -13138,7 +13343,7 @@
     },
     "/v1/images/batches/{id}/outputs": {
       "delete": {
-        "summary": "模型接口 /v1/images/batches/{id}/outputs",
+        "summary": "删除图片批处理输出",
         "operationId": "delete__v1_images_batches__id__outputs",
         "tags": [
           "模型调用"
@@ -13209,7 +13414,7 @@
     },
     "/v1beta/models": {
       "get": {
-        "summary": "模型接口 /v1beta/models",
+        "summary": "列出 Gemini 协议下的模型",
         "operationId": "get__v1beta_models",
         "tags": [
           "模型调用"
@@ -13272,7 +13477,7 @@
     },
     "/v1beta/models/{model}": {
       "get": {
-        "summary": "模型接口 /v1beta/models/{model}",
+        "summary": "查询 Gemini 模型详情",
         "operationId": "get__v1beta_models__model_",
         "tags": [
           "模型调用"
@@ -13343,7 +13548,7 @@
     },
     "/v1beta/models/{model}:{action}": {
       "post": {
-        "summary": "模型接口 /v1beta/models/{model}:{action}",
+        "summary": "执行 Gemini 模型操作，如 generateContent",
         "operationId": "post__v1beta_models__model___action_",
         "tags": [
           "模型调用"
@@ -13432,7 +13637,7 @@
     },
     "/v1/speech/catalog": {
       "get": {
-        "summary": "模型接口 /v1/speech/catalog",
+        "summary": "查询语音能力和可用模型",
         "operationId": "get__v1_speech_catalog",
         "tags": [
           "模型调用"
@@ -13495,7 +13700,7 @@
     },
     "/v1/speech/sessions": {
       "post": {
-        "summary": "模型接口 /v1/speech/sessions",
+        "summary": "创建语音会话并取得执行票据",
         "operationId": "post__v1_speech_sessions",
         "tags": [
           "模型调用"
@@ -13568,7 +13773,7 @@
     },
     "/v1/speech/sessions/{id}/usage": {
       "get": {
-        "summary": "模型接口 /v1/speech/sessions/{id}/usage",
+        "summary": "查询语音会话的时长与结算结果",
         "operationId": "get__v1_speech_sessions__id__usage",
         "tags": [
           "模型调用"
@@ -13798,6 +14003,2558 @@
         },
         "description": "仅人民币套餐可上架。"
       }
+    },
+    "/models": {
+      "get": {
+        "summary": "列出应用可见模型（兼容路径）",
+        "operationId": "get__models",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/models。"
+      }
+    },
+    "/models/{model}": {
+      "get": {
+        "summary": "查询指定模型（兼容路径）",
+        "operationId": "get__models_model",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/models/{model}。"
+      }
+    },
+    "/chat/completions": {
+      "post": {
+        "summary": "生成 Chat Completions 对话响应（兼容路径）",
+        "operationId": "post__chat_completions",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/chat/completions。"
+      }
+    },
+    "/responses/{subpath}": {
+      "post": {
+        "summary": "调用 Responses 子接口，如 input_tokens（兼容路径）",
+        "operationId": "post__responses_subpath",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subpath",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/responses/{subpath}。"
+      }
+    },
+    "/embeddings": {
+      "post": {
+        "summary": "获取文本向量（兼容路径）",
+        "operationId": "post__embeddings",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/embeddings。"
+      }
+    },
+    "/messages/count_tokens": {
+      "post": {
+        "summary": "统计 Messages 输入 Token 数（兼容路径）",
+        "operationId": "post__messages_count_tokens",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/messages/count_tokens。"
+      }
+    },
+    "/alpha/search": {
+      "post": {
+        "summary": "使用 Alpha Search 检索（兼容路径）",
+        "operationId": "post__alpha_search",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/alpha/search。"
+      }
+    },
+    "/web_search": {
+      "post": {
+        "summary": "搜索网页（兼容路径）",
+        "operationId": "post__web_search",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/web_search。"
+      }
+    },
+    "/x_search": {
+      "post": {
+        "summary": "搜索 X 内容（兼容路径）",
+        "operationId": "post__x_search",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/x_search。"
+      }
+    },
+    "/images/generations": {
+      "post": {
+        "summary": "同步生成图片（兼容路径）",
+        "operationId": "post__images_generations",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/images/generations。"
+      }
+    },
+    "/images/edits": {
+      "post": {
+        "summary": "同步编辑图片（兼容路径）",
+        "operationId": "post__images_edits",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/images/edits。"
+      }
+    },
+    "/images/generations/async": {
+      "post": {
+        "summary": "提交异步图片生成任务（兼容路径）",
+        "operationId": "post__images_generations_async",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/images/generations/async。"
+      }
+    },
+    "/images/edits/async": {
+      "post": {
+        "summary": "提交异步图片编辑任务（兼容路径）",
+        "operationId": "post__images_edits_async",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/images/edits/async。"
+      }
+    },
+    "/images/tasks/{task_id}": {
+      "get": {
+        "summary": "查询异步图片任务与结果（兼容路径）",
+        "operationId": "get__images_tasks_task_id",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/images/tasks/{task_id}。"
+      }
+    },
+    "/backend-api/codex/models": {
+      "get": {
+        "summary": "列出 Codex 兼容客户端可见模型（兼容路径）",
+        "operationId": "get__backend_api_codex_models",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/models。"
+      }
+    },
+    "/backend-api/codex/responses/{subpath}": {
+      "post": {
+        "summary": "调用 Responses 子接口，如 input_tokens（兼容路径）",
+        "operationId": "post__backend_api_codex_responses_subpath",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subpath",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/responses/{subpath}。"
+      }
+    },
+    "/backend-api/codex/alpha/search": {
+      "post": {
+        "summary": "使用 Alpha Search 检索（兼容路径）",
+        "operationId": "post__backend_api_codex_alpha_search",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/alpha/search。"
+      }
+    },
+    "/antigravity/models": {
+      "get": {
+        "summary": "列出 Antigravity 分组可用模型（兼容路径）",
+        "operationId": "get__antigravity_models",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/models。"
+      }
+    },
+    "/antigravity/v1/models": {
+      "get": {
+        "summary": "列出应用可见模型（兼容路径）",
+        "operationId": "get__antigravity_v1_models",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1/models。"
+      }
+    },
+    "/antigravity/v1/messages": {
+      "post": {
+        "summary": "生成 Messages 对话响应（兼容路径）",
+        "operationId": "post__antigravity_v1_messages",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/messages。"
+      }
+    },
+    "/antigravity/v1/messages/count_tokens": {
+      "post": {
+        "summary": "统计 Messages 输入 Token 数（兼容路径）",
+        "operationId": "post__antigravity_v1_messages_count_tokens",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1/messages/count_tokens。"
+      }
+    },
+    "/antigravity/v1beta/models": {
+      "get": {
+        "summary": "列出 Gemini 协议下的模型（兼容路径）",
+        "operationId": "get__antigravity_v1beta_models",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1beta/models。"
+      }
+    },
+    "/antigravity/v1beta/models/{model}": {
+      "get": {
+        "summary": "查询 Gemini 模型详情（兼容路径）",
+        "operationId": "get__antigravity_v1beta_models_model",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 GET /v1beta/models/{model}。"
+      }
+    },
+    "/antigravity/v1beta/models/{model}:{action}": {
+      "post": {
+        "summary": "执行 Gemini 模型操作，如 generateContent（兼容路径）",
+        "operationId": "post__antigravity_v1beta_models_model_action",
+        "tags": [
+          "模型调用"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "对应模型协议响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeProtocol"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "原始调用标识，保留 Unicode、大小写和首尾空格",
+              "examples": [
+                " 客户+%20 "
+              ]
+            },
+            "description": "Unicode 或首尾空格使用 percent-utf8 编码"
+          },
+          {
+            "in": "header",
+            "name": "X-External-User-Id-Encoding",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "percent-utf8"
+              ]
+            },
+            "description": "仅解码一次"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeProtocol"
+              }
+            }
+          }
+        },
+        "x-required-scope": "inference",
+        "description": " 兼容路径，参考 POST /v1beta/models/{model}:{action}。"
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/inference-group": {
+      "get": {
+        "summary": "获取当前应用已绑定的模型分组",
+        "operationId": "get__api_v1_user_open_platform_applications_app_id_inference_group",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "name",
+                            "platform"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "platform": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "需要 app:read。未绑定时 data 为 null。",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/send-verify-code": {
+      "post": {
+        "summary": "发送邮箱验证码",
+        "operationId": "post__api_v1_auth_send_verify_code",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "turnstile_token": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_ticket": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_randstr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "summary": "注册账号",
+        "operationId": "post__api_v1_auth_register",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "verify_code": {
+                    "type": "string"
+                  },
+                  "invitation_code": {
+                    "type": "string"
+                  },
+                  "aff_code": {
+                    "type": "string"
+                  },
+                  "turnstile_token": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_ticket": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_randstr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "账号密码登录",
+        "operationId": "post__api_v1_auth_login",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "turnstile_token": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_ticket": {
+                    "type": "string"
+                  },
+                  "tencent_captcha_randstr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/2fa": {
+      "post": {
+        "summary": "提交登录二次验证",
+        "operationId": "post__api_v1_auth_login_2fa",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "temp_token": {
+                    "type": "string"
+                  },
+                  "totp_code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "temp_token",
+                  "totp_code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "summary": "刷新登录凭据",
+        "operationId": "post__api_v1_auth_refresh",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "refresh_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "注销登录凭据",
+        "operationId": "post__api_v1_auth_logout",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "summary": "查询当前登录用户",
+        "operationId": "get__api_v1_auth_me",
+        "tags": [
+          "账号认证"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        }
+      }
+    },
+    "/api/v1/keys": {
+      "get": {
+        "summary": "列出个人 API Key",
+        "operationId": "get__api_v1_keys",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        }
+      },
+      "post": {
+        "summary": "创建个人 API Key",
+        "operationId": "post__api_v1_keys",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "group_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys/{id}": {
+      "get": {
+        "summary": "查询个人 API Key",
+        "operationId": "get__api_v1_keys_id",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "put": {
+        "summary": "修改个人 API Key",
+        "operationId": "put__api_v1_keys_id",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "group_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "删除个人 API Key",
+        "operationId": "delete__api_v1_keys_id",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/groups/available": {
+      "get": {
+        "summary": "查询个人可用分组",
+        "operationId": "get__api_v1_groups_available",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        }
+      }
+    },
+    "/api/v1/groups/rates": {
+      "get": {
+        "summary": "查询个人分组倍率",
+        "operationId": "get__api_v1_groups_rates",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        }
+      }
+    },
+    "/api/v1/user/aff/points/claim": {
+      "post": {
+        "summary": "领取已解冻的个人积分返利",
+        "operationId": "post__api_v1_user_aff_points_claim",
+        "tags": [
+          "用户中心"
+        ],
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        }
+      }
+    },
+    "/v1/speech/sessions/{id}/stream": {
+      "get": {
+        "summary": "实时语音识别 WebSocket",
+        "operationId": "get__v1_speech_sessions_id_stream",
+        "tags": [
+          "语音执行"
+        ],
+        "security": [
+          {
+            "speechTicket": []
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "升级为 WebSocket"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "先创建语音会话，使用返回的 executionPath 及一次性票据。"
+      }
+    },
+    "/v1/speech/sessions/{id}/transcription": {
+      "post": {
+        "summary": "单句语音识别",
+        "operationId": "post__v1_speech_sessions_id_transcription",
+        "tags": [
+          "语音执行"
+        ],
+        "security": [
+          {
+            "speechTicket": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "16 kHz 单声道有符号 16 位小端 PCM 音频数据"
+              }
+            }
+          }
+        },
+        "description": "先创建语音会话，使用返回的 executionPath 及一次性票据。"
+      }
+    },
+    "/v1/speech/sessions/{id}/synthesis": {
+      "post": {
+        "summary": "单句语音合成",
+        "operationId": "post__v1_speech_sessions_id_synthesis",
+        "tags": [
+          "语音执行"
+        ],
+        "security": [
+          {
+            "speechTicket": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "audio/pcm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "voice": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "voice"
+                ]
+              }
+            }
+          }
+        },
+        "description": "先创建语音会话，使用返回的 executionPath 及一次性票据。"
+      }
+    },
+    "/v1/speech/sessions/{id}/synthesis-stream": {
+      "get": {
+        "summary": "实时语音合成 WebSocket",
+        "operationId": "get__v1_speech_sessions_id_synthesis_stream",
+        "tags": [
+          "语音执行"
+        ],
+        "security": [
+          {
+            "speechTicket": []
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "升级为 WebSocket"
+          },
+          "default": {
+            "description": "请求失败"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "先创建语音会话，使用返回的 executionPath 及一次性票据。"
+      }
     }
   },
   "webhooks": {
@@ -13865,6 +16622,11 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      },
+      "speechTicket": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "创建语音会话返回的一次性票据，60 秒内兑换。"
       }
     },
     "schemas": {

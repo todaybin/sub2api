@@ -21,9 +21,16 @@
         </div>
         <label v-if="provider === 'aliyun'" class="block">
           <span class="input-label">{{ t('speech.kind') }}</span>
-          <select v-model="kind" class="input" :disabled="!!account" @change="clearCredentials">
-            <option value="asr">{{ t('speech.aliyunAsr') }}</option>
+          <select v-model="kind" name="kind" class="input" :disabled="!!account" @change="clearCredentials">
+            <option value="asr">{{ t('speech.asr') }}</option>
             <option value="tts">{{ t('speech.aliyunTts') }}</option>
+          </select>
+        </label>
+        <label v-if="provider === 'aliyun' && kind === 'asr'" class="block">
+          <span class="input-label">{{ t('speech.engine') }}</span>
+          <select v-model="engine" name="engine" class="input" :disabled="!!account" @change="clearCredentials">
+            <option value="dashscope">{{ t('speech.dashscopeAsr') }}</option>
+            <option value="nls">{{ t('speech.aliyunAsr') }}</option>
           </select>
         </label>
         <div class="space-y-4">
@@ -41,14 +48,14 @@
                 class="text-primary-600 underline hover:no-underline dark:text-primary-400">{{ t('speech.' + field.help.link) }}</a>
             </p>
           </div>
-          <div v-if="provider === 'aliyun' && kind === 'tts'">
+          <div v-if="provider === 'aliyun' && (kind === 'tts' || engine === 'dashscope')">
             <label class="block">
-              <span class="input-label">{{ t('speech.workspaceId') }}</span>
-              <input v-model.trim="workspace" name="workspace_id" class="input" maxlength="80"
+              <span class="input-label">{{ t(engine === 'dashscope' && kind === 'asr' ? 'speech.workspaceIdRequired' : 'speech.workspaceId') }}</span>
+              <input v-model.trim="workspace" name="workspace_id" class="input" :required="kind === 'asr' && engine === 'dashscope'" maxlength="80"
                 pattern="[a-zA-Z0-9\-]+" aria-describedby="speech-help-workspace-id" />
             </label>
             <p id="speech-help-workspace-id" class="input-hint">
-              {{ t('speech.workspaceIdHint') }}
+              {{ t(engine === 'dashscope' && kind === 'asr' ? 'speech.dashscopeWorkspaceHint' : 'speech.workspaceIdHint') }}
               <a href="https://bailian.console.aliyun.com/settings/workspace" target="_blank" rel="noopener noreferrer"
                 class="text-primary-600 underline hover:no-underline dark:text-primary-400">{{ t('speech.workspaceIdLink') }}</a>
             </p>
@@ -68,7 +75,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { speechAPI, type SpeechAccount, type SpeechAccountInput, type SpeechKind, type SpeechProvider } from '@/api/speech'
+import { speechAPI, type SpeechAccount, type SpeechAccountInput, type SpeechKind, type SpeechProvider, type SpeechEngine } from '@/api/speech'
 
 const props = defineProps<{ account?: SpeechAccount }>()
 const emit = defineEmits<{ close: []; saved: [SpeechAccount]; busy: [boolean] }>()
@@ -76,6 +83,7 @@ const { t } = useI18n()
 const providers = ['aliyun', 'volcengine'] as const
 const provider = ref<SpeechProvider>(props.account?.provider ?? 'aliyun')
 const kind = ref<SpeechKind>(props.account?.kinds[0] ?? 'asr')
+const engine = ref<SpeechEngine>(props.account ? props.account.engine ?? 'nls' : 'dashscope')
 const name = ref(props.account?.name ?? '')
 const workspace = ref(props.account?.workspace_id ?? '')
 const credentials = reactive({ api_key: '', app_key: '', access_key_id: '', access_key_secret: '' })
@@ -94,7 +102,7 @@ const credentialFields = computed<{
       help: { hint: 'volcengineApiKeyHint', link: 'volcengineApiKeyLink', url: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default' },
     }]
   }
-  if (kind.value === 'tts') {
+  if (kind.value === 'tts' || engine.value === 'dashscope') {
     return [{
       key: 'api_key', label: 'dashScopeKey',
       help: { hint: 'dashScopeKeyHint', link: 'dashScopeKeyLink', url: 'https://bailian.console.aliyun.com/cn-beijing/settings/api-key' },
@@ -133,6 +141,7 @@ function close() {
 async function save() {
   if (saving.value) return
   const payload: SpeechAccountInput = { name: name.value, provider: provider.value, kind: kind.value }
+  if (provider.value === 'aliyun' && kind.value === 'asr') payload.engine = engine.value
   if (!payload.name || (!props.account && credentialFields.value.some(({ key }) => !credentials[key]))) {
     error.value = t('speech.accountCredentialsInvalid')
     return
@@ -140,7 +149,7 @@ async function save() {
   for (const { key } of credentialFields.value) {
     if (credentials[key]) payload[key] = credentials[key]
   }
-  if (provider.value === 'aliyun' && kind.value === 'tts' && workspace.value !== (props.account?.workspace_id ?? '')) {
+  if (provider.value === 'aliyun' && (kind.value === 'tts' || engine.value === 'dashscope') && workspace.value !== (props.account?.workspace_id ?? '')) {
     payload.workspace_id = workspace.value
   }
   if (props.account) payload.expected_version = props.account.version

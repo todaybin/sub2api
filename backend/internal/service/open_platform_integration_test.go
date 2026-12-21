@@ -25,6 +25,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
@@ -610,9 +611,13 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Equal(t, []service.OpenPlatformPaymentMethod{{Method: "alipay", Currency: "CNY"}}, methods)
 		input := service.OpenPlatformRechargeInput{Number: "mock-cny-recharge", PackageID: pkg.ID, Method: "alipay", ExternalUserID: "客户-001"}
 		request := service.CreateOrderRequest{ClientIP: "127.0.0.1", SrcHost: "example.com", SrcURL: "https://example.com"}
-		order, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request)
+		order, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request, true)
 		require.NoError(t, err)
 		require.Equal(t, "10.00", decimal.RequireFromString(order.PayAmount).StringFixed(2))
+		require.NoError(t, settings.SetMultiple(ctx, map[string]string{service.SettingPaymentAPIOnly: "true"}))
+		_, err = pay.CreateOpenPlatformRecharge(ctx, app, input, request, false)
+		require.Equal(t, "PAYMENT_API_ONLY", infraerrors.FromError(err).Reason)
+		require.EqualValues(t, 1, calls.Load())
 		checkout, err := url.Parse(order.CheckoutURL)
 		require.NoError(t, err)
 		display, err := pay.ResolveOpenPlatformCheckout(ctx, checkout.Query().Get("ticket"), false, false, "")
@@ -624,7 +629,7 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		methods, err = pay.OpenPlatformPaymentMethods(ctx, pkg.ID)
 		require.NoError(t, err)
 		require.Empty(t, methods)
-		replayed, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request)
+		replayed, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request, true)
 		require.NoError(t, err)
 		require.Equal(t, order.ID, replayed.ID)
 		require.Equal(t, order.Points, replayed.Points)

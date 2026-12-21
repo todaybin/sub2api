@@ -12,6 +12,10 @@ const verifyOrderPublic = vi.hoisted(() => vi.fn())
 const resolveOrderPublicByResumeToken = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
 
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({ canCreateSitePaymentOrder: true }),
+}))
+
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
   return {

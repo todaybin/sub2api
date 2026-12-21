@@ -33,20 +33,58 @@ func (h *OpenAIGatewayHandler) speechKeyAllowed(c *gin.Context, key *service.API
 	allowed, _ := ip.CheckIPRestriction(ip.GetSecurityClientIP(c, trust), key.IPWhitelist, key.IPBlacklist)
 	return allowed
 }
-func (h *OpenAIGatewayHandler) speechSlots(c *gin.Context, key *service.APIKey, account int64, limit int) (func(), error) {
+
+// selectSpeechSupplier 在发出供应商请求前按配置顺序占用账号。
+func (h *OpenAIGatewayHandler) selectSpeechSupplier(c *gin.Context, store service.SpeechStore, session *service.SpeechSessionRecord, key *service.APIKey) (speech.Adapter, speech.Credentials, func()) {
+	ctx := c.Request.Context()
 	if h.concurrencyHelper == nil {
-		return nil, fmt.Errorf("SPEECH_UNAVAILABLE")
+		speechError(c, 503, "SPEECH_UNAVAILABLE")
+		return nil, speech.Credentials{}, nil
 	}
-	release, ok, e := h.concurrencyHelper.TryAcquireUserSlotForAPIKey(c.Request.Context(), key.User.ID, key.User.Concurrency, key.ID)
-	if e != nil || !ok {
-		return nil, fmt.Errorf("SPEECH_CONCURRENCY_LIMIT")
+	adapter, suppliers, err := h.gatewayService.SpeechSuppliers(ctx, session.Model)
+	if err != nil || len(suppliers) == 0 {
+		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
+		return nil, speech.Credentials{}, nil
 	}
-	accountRelease, ok, e := h.concurrencyHelper.TryAcquireAccountSlot(c.Request.Context(), account, limit)
-	if e != nil || !ok {
-		release()
-		return nil, fmt.Errorf("SPEECH_CONCURRENCY_LIMIT")
+	userRelease, ok, err := h.concurrencyHelper.TryAcquireUserSlotForAPIKey(ctx, key.User.ID, key.User.Concurrency, key.ID)
+	if err != nil || !ok {
+		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+		return nil, speech.Credentials{}, nil
 	}
-	return func() { accountRelease(); release() }, nil
+	busy := false
+	for _, supplier := range suppliers {
+		id, credentials := supplier.ID, supplier.Credentials
+		accountRelease, ok, err := h.concurrencyHelper.TryAcquireAccountSlot(ctx, id, credentials.MaxConcurrency)
+		if err != nil {
+			userRelease()
+			speechError(c, 503, "SPEECH_UNAVAILABLE")
+			return nil, speech.Credentials{}, nil
+		}
+		if !ok {
+			busy = true
+			continue
+		}
+		model := session.Model
+		model.AccountID = id
+		if len(model.AccountIDs) > 0 {
+			if err := store.PinSpeechAccount(ctx, session.ID, id); err != nil {
+				accountRelease()
+				userRelease()
+				speechError(c, 503, "SPEECH_UNAVAILABLE")
+				return nil, speech.Credentials{}, nil
+			}
+			model.AccountIDs = nil
+		}
+		session.Model = model
+		return adapter, credentials, func() { accountRelease(); userRelease() }
+	}
+	userRelease()
+	if busy {
+		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+	} else {
+		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
+	}
+	return nil, speech.Credentials{}, nil
 }
 func speechError(c *gin.Context, status int, code string) {
 	c.JSON(status, gin.H{"code": code, "message": code})
@@ -69,6 +107,9 @@ func (h *OpenAIGatewayHandler) SpeechCatalog(c *gin.Context) {
 			continue
 		}
 		item := gin.H{"id": m.ID, "label": m.Label, "kind": m.Kind, "provider": m.Provider, "mode": m.EffectiveMode(), "languages": m.Languages, "voices": m.Voices, "unit": m.MeterUnit(), "priceVersion": m.Version}
+		if m.Default {
+			item["default"] = true
+		}
 		if m.DurationPricing() {
 			item["pointsPerMinute"] = *m.PointsPerMinute
 			item["minimumBillableSeconds"] = m.MinimumSeconds()
@@ -227,7 +268,7 @@ func (h *OpenAIGatewayHandler) SpeechAdminModels(c *gin.Context) {
 	if err := h.gatewayService.SetSpeechModels(c.Request.Context(), in.Items, in.ExpectedVersion); err != nil {
 		code := err.Error()
 		switch code {
-		case "SPEECH_CONFIG_CONFLICT", "SPEECH_PRICE_VERSION_REQUIRED", "SPEECH_ACCOUNT_INVALID", "SPEECH_GROUP_INVALID":
+		case "SPEECH_CONFIG_CONFLICT", "SPEECH_PRICE_VERSION_REQUIRED", "SPEECH_ACCOUNT_INVALID", "SPEECH_GROUP_INVALID", "SPEECH_DEFAULT_INVALID":
 		default:
 			code = "SPEECH_CONFIG_INVALID"
 		}
@@ -246,14 +287,8 @@ func (h *OpenAIGatewayHandler) SpeechStream(c *gin.Context) {
 	complete := false
 	defer func() { endSpeechMode(store, session.ID, complete) }()
 
-	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
-	if err != nil {
-		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
-		return
-	}
-	releaseSlot, e := h.speechSlots(c, key, session.Model.AccountID, credentials.MaxConcurrency)
-	if e != nil {
-		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+	adapter, credentials, releaseSlot := h.selectSpeechSupplier(c, store, session, key)
+	if releaseSlot == nil {
 		return
 	}
 	defer releaseSlot()

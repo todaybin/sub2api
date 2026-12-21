@@ -23,3 +23,11 @@ it('切换到分钟单价和修改最低秒数须使用新价格版本', () => {
  expect(validateSpeechModels([customMinimum], [duration])).toBeUndefined()
  expect(validateSpeechModels([{...duration, minimumBillableSeconds:-1}], [])?.key).toBe('configMinimum')
 })
+
+it('默认唯一性按能力校验，默认切换无需价格版本',()=>{
+ const first={...model(),default:true}
+ expect(validateSpeechModels([first],[model()])).toBeUndefined()
+ expect(validateSpeechModels([first,{...first,id:'other'}],[])?.key).toBe('configDefault')
+ expect(validateSpeechModels([{...first,enabled:false}],[])?.key).toBe('configDefault')
+ expect(validateSpeechModels([first,{...first,id:'single',mode:'single'}],[])).toBeUndefined()
+})

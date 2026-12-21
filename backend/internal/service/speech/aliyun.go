@@ -66,6 +66,9 @@ func (a Aliyun) StartASR(ctx context.Context, m Model, c Credentials, language s
 	if _, err := m.ASRLanguage(language); err != nil {
 		return nil, err
 	}
+	if m.Engine == "dashscope" {
+		return a.startDashScopeASR(ctx, m, c, emit)
+	}
 	token, err := a.nlsToken(ctx, c)
 	if err != nil {
 		return nil, err

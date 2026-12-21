@@ -75,6 +75,43 @@ func TestSpeechUnknownRecoveryReconciliationAndConcurrentDedup(t *testing.T) {
 	require.Equal(t, 90.0, current.PointsBalance)
 	require.Zero(t, current.PointsReserved)
 }
+func TestSpeechFallbackAccountSnapshotSurvivesRepositoryRestart(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	billing := &usageBillingRepository{db: integrationDB}
+	user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.com", PasswordHash: "hash"})
+	fixture := registerSpeechFixtureCleanup(t, user.ID)
+	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformAnthropic, AllowPointsBilling: true, PointsPerUSD: 100})
+	fixture.groupID = group.ID
+	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &group.ID, Name: "speech-fallback", Key: uuid.NewString()})
+	backup := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString(), Type: service.AccountTypeAPIKey})
+	fixture.accountID = backup.ID
+	primaryID := backup.ID + 1000000
+	session := &service.SpeechSessionRecord{
+		ID: uuid.NewString(), APIKeyID: key.ID, UserID: user.ID, GroupID: group.ID,
+		RequestID: uuid.NewString(), TicketHash: uuid.NewString(), ExpiresAt: time.Now().Add(time.Minute),
+		Model: speech.Model{ID: "asr", Kind: "asr", AccountID: primaryID, AccountIDs: []int64{primaryID, backup.ID}},
+	}
+	require.NoError(t, billing.CreateSpeechSession(ctx, session))
+	require.Error(t, billing.PinSpeechAccount(ctx, session.ID, backup.ID))
+	_, err := billing.RedeemSpeechSession(ctx, session.TicketHash, session.ID, "asr", "realtime")
+	require.NoError(t, err)
+	require.Error(t, billing.PinSpeechAccount(ctx, session.ID, primaryID+1))
+	require.NoError(t, billing.PinSpeechAccount(ctx, session.ID, backup.ID))
+	require.Error(t, billing.PinSpeechAccount(ctx, session.ID, primaryID))
+
+	restarted := &usageBillingRepository{db: integrationDB}
+	saved, err := restarted.GetSpeechSession(ctx, session.ID, key.ID)
+	require.NoError(t, err)
+	require.Equal(t, []int64{backup.ID}, saved.Model.SupplierAccountIDs())
+	price := 1000.0
+	saved.Model.PointsPerMinute = &price
+	meter := &service.SpeechMeterRecord{Quantity: 6, ReservationID: "fixture"}
+	require.NoError(t, meter.SetBillingCommand(saved.Model, key.ID, user.ID, group.ID, 100, 0))
+	require.Equal(t, backup.ID, meter.Command.AccountID)
+	require.Equal(t, 100.0, meter.Points)
+}
+
 func TestSpeechTicketSingleUseExpiredAndOwnership(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)
@@ -208,4 +245,73 @@ func TestSpeechDurationRecoveryDebitsDirectPointsAcrossWindows(t *testing.T) {
 	require.Equal(t, 61.0, history[0]["actualSeconds"])
 	require.Equal(t, 61.0, history[0]["billableSeconds"])
 	require.Equal(t, 10.16666667, history[0]["points"])
+}
+
+// TestSpeechDurationMinimumPersistsActualAndBillableDuration 核对分钟积分价的真实落账与用量展示。
+func TestSpeechDurationMinimumPersistsActualAndBillableDuration(t *testing.T) {
+	for _, kind := range []string{"asr", "tts"} {
+		t.Run(kind, func(t *testing.T) {
+			customMinimum := int64(10)
+			cases := []struct {
+				name                      string
+				seconds, billable, points float64
+				minimum                   *int64
+			}{
+				{name: "不足六秒", seconds: 3, billable: 6, points: 100},
+				{name: "六秒", seconds: 6, billable: 6, points: 100},
+				{name: "七秒", seconds: 7, billable: 7, points: 116.66666667},
+				{name: "六十一秒", seconds: 61, billable: 61, points: 1016.66666667},
+				{name: "可配置十秒起计", seconds: 3, billable: 10, points: 166.66666667, minimum: &customMinimum},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := context.Background()
+					client := testEntClient(t)
+					wallet := newUserRepositoryWithSQL(client, integrationDB)
+					billing := &usageBillingRepository{db: integrationDB}
+					user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.com", PasswordHash: "hash", Balance: 100})
+					fixture := registerSpeechFixtureCleanup(t, user.ID)
+					group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformAnthropic, AllowPointsBilling: true, PointsPerUSD: 300})
+					fixture.groupID = group.ID
+					key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &group.ID, Name: "speech-minimum", Key: uuid.NewString(), Quota: 100})
+					account := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString(), Type: service.AccountTypeAPIKey})
+					fixture.accountID = account.ID
+					_, err := wallet.AdjustPoints(ctx, user.ID, 10000, "add", uuid.NewString(), "speech-minimum-test")
+					require.NoError(t, err)
+					price := 1000.0
+					session := &service.SpeechSessionRecord{
+						ID: uuid.NewString(), APIKeyID: key.ID, UserID: user.ID, GroupID: group.ID,
+						RequestID: uuid.NewString(), TicketHash: uuid.NewString(), ExpiresAt: time.Now().Add(time.Minute),
+						Model: speech.Model{ID: kind, Kind: kind, AccountID: account.ID, Unit: "seconds", Version: "minimum-v1", PointsPerMinute: &price, MinimumBillableSeconds: tc.minimum},
+					}
+					require.NoError(t, billing.CreateSpeechSession(ctx, session))
+					reservation := uuid.NewString()
+					_, err = wallet.ReserveSpeechPoints(ctx, reservation, user.ID, key.ID, group.ID, 1200)
+					require.NoError(t, err)
+					meter := &service.SpeechMeterRecord{ID: session.ID + "_0001", SessionID: session.ID, ReservationID: reservation, Unit: "seconds", State: "ready", SupplierState: "confirmed", Quantity: tc.seconds}
+					require.NoError(t, meter.SetBillingCommand(session.Model, key.ID, user.ID, group.ID, group.PointsPerUSD, 0))
+					require.NoError(t, billing.PutSpeechMeter(ctx, meter))
+					_, err = billing.Apply(ctx, meter.Command)
+					require.NoError(t, err)
+					_, err = billing.Apply(ctx, meter.Command)
+					require.NoError(t, err)
+					meter.State = "settled"
+					require.NoError(t, billing.PutSpeechMeter(ctx, meter))
+					require.NoError(t, billing.RecoverSpeechBilling(ctx))
+					require.NoError(t, billing.RecoverSpeechBilling(ctx))
+					balance, err := wallet.GetByID(ctx, user.ID)
+					require.NoError(t, err)
+					require.InDelta(t, 10000-tc.points, balance.PointsBalance, 1e-8)
+					require.Equal(t, user.Balance, balance.Balance)
+					require.Zero(t, balance.PointsReserved)
+					history, err := billing.ListUserSpeech(ctx, user.ID, "")
+					require.NoError(t, err)
+					require.Len(t, history, 1)
+					require.Equal(t, tc.seconds, history[0]["actualSeconds"])
+					require.Equal(t, tc.billable, history[0]["billableSeconds"])
+					require.Equal(t, tc.points, history[0]["points"])
+				})
+			}
+		})
+	}
 }

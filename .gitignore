@@ -139,7 +139,7 @@ docs/*
 !docs/mcp.md
 !docs/PAYMENT.md
 !docs/PAYMENT_CN.md
-!docs/open-platform.zh.md
+!docs/developer-docs-build.zh.md
 !docs/ADMIN_PAYMENT_INTEGRATION_API.md
 !docs/ADMIN_INTEGRATION_GATEWAY_API.md
 !docs/ASYNC_IMAGE_TASKS.md

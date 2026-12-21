@@ -49,6 +49,9 @@ declare module 'vue-router' {
      */
     requiresPayment?: boolean
 
+    // 用于创建订单的页面；已有订单的付款和查询沿用各自权限。
+    requiresSitePaymentOrderCreation?: boolean
+
     /**
      * 是否要求风控中心功能开关已启用
      * @default false

@@ -41,7 +41,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 	}
 	hub := openPlatformHandler{platform: h.paymentService.OpenPlatform(), payment: h.paymentService}
 	external := v1.Group("/open-platform", externalLimit)
-	hub.registerApplication(external, hub.authenticate)
+	hub.registerApplication(external, hub.authenticate, true)
 	external.POST("/public/checkout/resolve", checkoutLimit, hub.resolveCheckout)
 	panel := v1.Group("/user/open-platform", jwt, userGuard, limit, audit)
 	backoffice := v1.Group("/admin/open-platform", admin, adminGuard, limit, audit, func(c *gin.Context) {
@@ -54,7 +54,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 		group.GET("/applications", hub.applications(isAdmin))
 		group.POST("/applications", hub.applications(isAdmin))
 		apps := group.Group("/applications/:app_id")
-		hub.registerApplication(apps, hub.panelApplication(isAdmin))
+		hub.registerApplication(apps, hub.panelApplication(isAdmin), false)
 		apps.GET("/eligible-users", hub.panelApplication(isAdmin)("merchants:manage", func(c *gin.Context, a service.OpenPlatformApplication) {
 			rows, err := hub.platform.EligibleMerchants(c.Request.Context(), a.ID, openPlatformCursor(c, "after"))
 			openPlatformResult(c, rows, err)
@@ -97,7 +97,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 type openPlatformAction func(*gin.Context, service.OpenPlatformApplication)
 type openPlatformAccess func(string, openPlatformAction) gin.HandlerFunc
 
-func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access openPlatformAccess) {
+func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access openPlatformAccess, authenticatedWithApplicationKey bool) {
 	group.GET("/app", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) { response.Success(c, a) }))
 	group.GET("/inference-group", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) {
 		group, err := h.platform.BoundInferenceGroup(c.Request.Context(), a)
@@ -131,7 +131,9 @@ func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access 
 	group.GET("/recharge-packages", access("recharge", func(c *gin.Context, _ service.OpenPlatformApplication) { h.packages(false)(c) }))
 	group.GET("/recharge-orders", access("recharge", h.orders))
 	group.GET("/recharge-orders/:order_id", access("recharge", h.orders))
-	group.POST("/recharge-orders", access("recharge", h.orders))
+	group.POST("/recharge-orders", access("recharge", func(c *gin.Context, a service.OpenPlatformApplication) {
+		h.createRechargeOrder(c, a, authenticatedWithApplicationKey)
+	}))
 	group.POST("/recharge-orders/:order_id/verify", access("recharge", h.orders))
 	group.GET("/usage", access("usage:read", h.usage))
 	group.GET("/usage/summary", access("usage:read", h.usage))
@@ -439,20 +441,20 @@ func (h openPlatformHandler) orders(c *gin.Context, a service.OpenPlatformApplic
 		openPlatformResult(c, item, err)
 		return
 	}
-	if c.Request.Method == http.MethodPost {
-		var input service.OpenPlatformRechargeInput
-		if !openPlatformBody(c, &input) {
-			return
-		}
-		order, err := h.payment.CreateOpenPlatformRecharge(ctx, a, input, service.CreateOrderRequest{
-			ClientIP: c.ClientIP(), SrcHost: c.Request.Host, SrcURL: openPlatformRequestOrigin(c), Locale: c.GetHeader("Accept-Language"),
-		})
-		c.Header("Cache-Control", "no-store")
-		openPlatformResult(c, order, err)
-		return
-	}
 	items, err := h.platform.RechargeOrders(ctx, a.ID, openPlatformCursor(c, "before"), openPlatformCursor(c, "package_id"), c.Query("merchant_order_no"), c.Query("status"))
 	openPlatformResult(c, items, err)
+}
+
+func (h openPlatformHandler) createRechargeOrder(c *gin.Context, a service.OpenPlatformApplication, authenticatedWithApplicationKey bool) {
+	var input service.OpenPlatformRechargeInput
+	if !openPlatformBody(c, &input) {
+		return
+	}
+	order, err := h.payment.CreateOpenPlatformRecharge(c.Request.Context(), a, input, service.CreateOrderRequest{
+		ClientIP: c.ClientIP(), SrcHost: c.Request.Host, SrcURL: openPlatformRequestOrigin(c), Locale: c.GetHeader("Accept-Language"),
+	}, authenticatedWithApplicationKey)
+	c.Header("Cache-Control", "no-store")
+	openPlatformResult(c, order, err)
 }
 
 func (h openPlatformHandler) adminOrders(c *gin.Context) {

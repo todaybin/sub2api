@@ -84,6 +84,9 @@ func SetupRouter(
 				frontendServer.InvalidateCache()
 				refreshFrameOrigins()
 			})
+			if handlers != nil && handlers.Admin != nil {
+				handlers.Admin.Payment.SetOnAccessModeUpdate(frontendServer.InvalidateCache)
+			}
 			r.Use(frontendServer.Middleware())
 		}
 	} else {

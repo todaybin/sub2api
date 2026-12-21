@@ -479,6 +479,13 @@ func parseIDParam(c *gin.Context, paramName string) (int64, bool) {
 // --- Config ---
 
 // GetConfig returns the payment configuration (admin view).
+// SetOnAccessModeUpdate 在服务器装配时注册支付入口设置变化的刷新回调。
+func (h *PaymentHandler) SetOnAccessModeUpdate(callback func()) {
+	if h != nil && h.configService != nil {
+		h.configService.SetOnAccessModeUpdate(callback)
+	}
+}
+
 // GET /api/v1/admin/payment/config
 func (h *PaymentHandler) GetConfig(c *gin.Context) {
 	cfg, err := h.configService.GetPaymentConfig(c.Request.Context())

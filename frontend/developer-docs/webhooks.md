@@ -1,0 +1,21 @@
+# 回调验签与账单补拉
+
+## 配置接收地址
+
+使用 `PUT /billing-webhook` 保存 `{"url":"https://第三方域名/billing","enabled":true}`。首次启用或修改配置时保存响应中的 `secret`。后续查询仅返回地址及启用状态。更新配置会轮换签名密钥并取消旧配置下等待投递的任务。
+
+每个事件包括 `event_id`、`event_type`、`app_id`、`created_at`、`data`。类型包括 `usage.settled`、`recharge.credited`、`recharge.refunded`。
+
+## 验证签名
+
+签名头为 `X-Webhook-Timestamp` 和 `X-Webhook-Signature`。签名内容为时间戳字符串加 `.` 再加原始请求正文，使用回调密钥计算 HMAC-SHA256，输出十六进制。验签须使用原始字节，并检查时间戳时效，使用标准库的恒定时间比较函数。重试时事件编号保持一致，投递时间戳和签名重新生成。
+
+## 确认接收与失败重试
+
+第三方保存业务处理结果后返回 HTTP 200，正文精确为 `success`。包含换行或额外 JSON 的响应会继续重试。第三方按 `event_id` 去重，重复事件确认已处理后同样返回 `success`。
+
+首次立即入队投递。每次失败后按 1、5、10、20、30、60、120、240 分钟继续等待，此后每次间隔翻倍。总共最多投递 20 次，包含首次。后台持久化次数、下次投递时间和租约。第 20 次仍未确认后状态为 `exhausted`。
+
+## 补拉事件
+
+使用 `GET /events?after=0` 拉取事件，持久化 `next_cursor` 后继续请求，直到 `has_more=false`。主动推送与拉取共享事件编号，可用于补账。

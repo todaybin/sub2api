@@ -1,10 +1,12 @@
 // Copyright (c) 2026 WorkMesh. 保留所有权利。
 import {apiClient} from './client'
+export type SpeechEngine = 'nls' | 'dashscope'
 export type SpeechProvider = 'aliyun' | 'volcengine'
 export type SpeechKind = 'asr' | 'tts'
 export type SpeechMode = 'realtime' | 'single'
 
 export interface SpeechAccount {
+ engine?: SpeechEngine
  id: number
  name: string
  provider: SpeechProvider
@@ -15,6 +17,7 @@ export interface SpeechAccount {
 }
 
 export interface SpeechAccountInput {
+ engine?: SpeechEngine
  name: string
  provider: SpeechProvider
  kind: SpeechKind
@@ -27,7 +30,8 @@ export interface SpeechAccountInput {
 }
 
 export interface SpeechModel {
- id:string;label:string;kind:SpeechKind;provider:SpeechProvider;accountId:number
+ engine?: SpeechEngine; default?: boolean
+ id:string;label:string;kind:SpeechKind;provider:SpeechProvider;accountId:number;accountIds?:number[]
  mode?:SpeechMode;upstreamModel:string;resourceId:string;region:string;groups:number[];languages:string[];voices:string[]
  usdPerUnit:number|null;pointsPerMinute?:number;minimumBillableSeconds?:number;unit:'seconds'|'characters';version:string;enabled:boolean
 }
@@ -36,6 +40,12 @@ export interface SpeechReconciliationRow {id:string;sessionId:string;providerReq
 export const speechAPI={
  async accounts(params: {page: number; provider?: SpeechProvider; kind?: SpeechKind; search?: string; active?: boolean}, signal?: AbortSignal) {
   return (await apiClient.get<{items: SpeechAccount[]; hasMore: boolean}>('/admin/speech/accounts', {params, signal})).data
+ },
+ async candidates(params: {page: number; provider: SpeechProvider; kind: SpeechKind; engine?: SpeechEngine}, signal?: AbortSignal) {
+  return (await apiClient.get<{items: SpeechAccount[]; hasMore: boolean}>('/admin/speech/accounts', {params: {...params, candidates: true}, signal})).data
+ },
+ async boundAccounts(ids: number[], signal?: AbortSignal) {
+  return (await apiClient.get<{items: SpeechAccount[]}>('/admin/speech/accounts', {params: {ids: ids.join(',')}, signal})).data.items
  },
  async saveAccount(input: SpeechAccountInput, idempotencyKey: string, id?: number) {
   const config = {headers: {'Idempotency-Key': idempotencyKey}}

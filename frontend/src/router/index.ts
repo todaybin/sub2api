@@ -336,7 +336,8 @@ const routes: RouteRecordRaw[] = [
       title: 'Purchase Subscription',
       titleKey: 'nav.buySubscription',
       descriptionKey: 'purchase.description',
-      requiresPayment: true
+      requiresPayment: true,
+      requiresSitePaymentOrderCreation: true
     }
   },
   {
@@ -350,12 +351,6 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'nav.myOrders',
       requiresPayment: true
     }
-  },
-  {
-    path: '/developer-docs',
-    name: 'DeveloperDocs',
-    component: () => import('@/views/DeveloperDocsView.vue'),
-    meta: { requiresAuth: false, requiresAdmin: false, titleKey: 'openPlatform.docs' },
   },
   {
     path: '/open-platform/checkout',
@@ -806,7 +801,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/developer-docs', '/open-platform/checkout', '/legal']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/open-platform/checkout', '/legal']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',
@@ -979,6 +974,11 @@ router.beforeEach(async (to, _from, next) => {
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+    return
+  }
+
+  if (to.meta.requiresSitePaymentOrderCreation && appStore.cachedPublicSettings?.payment_api_only === true) {
+    next('/orders')
     return
   }
 

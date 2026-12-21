@@ -4,7 +4,7 @@
     <section class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-xl font-semibold">{{ t('openPlatform.title') }}</h1>
-        <router-link class="btn btn-secondary" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
+        <a class="btn btn-secondary" href="/developer-docs/">{{ t('openPlatform.docs') }}</a>
       </div>
 
       <div class="flex flex-wrap gap-2">
@@ -143,7 +143,7 @@
               <summary class="cursor-pointer font-medium">{{ t('openPlatform.paymentResponseExample') }}</summary>
               <pre class="overflow-x-auto rounded-lg bg-gray-100 p-3 text-sm dark:bg-dark-800">{{ paymentResponse }}</pre>
             </details>
-            <router-link class="btn btn-secondary btn-sm" to="/developer-docs#payment">{{ t('openPlatform.docs') }}</router-link>
+            <a class="btn btn-secondary btn-sm" href="/developer-docs/payment">{{ t('openPlatform.docs') }}</a>
           </section>
           <template v-else-if="selected.status === 'active'">
             <OpenPlatformVideoRecovery v-if="admin" :key="selected.id" :path="applicationPath()" @changed="refreshWallet" />

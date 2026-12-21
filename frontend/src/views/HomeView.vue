@@ -2,7 +2,7 @@
   <!-- Custom Home Content: Full Page Mode -->
   <div v-if="hasHomeContent" class="min-h-screen">
     <nav class="border-b border-gray-200 px-4 py-3 dark:border-dark-800">
-      <router-link class="btn btn-secondary" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
+      <a class="btn btn-secondary" href="/developer-docs/">{{ t('openPlatform.docs') }}</a>
     </nav>
     <!-- iframe mode -->
     <iframe
@@ -33,7 +33,7 @@
         </div>
         <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
           <LocaleSwitcher />
-          <router-link class="btn btn-secondary btn-sm" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
+          <a class="btn btn-secondary btn-sm" href="/developer-docs/">{{ t('openPlatform.docs') }}</a>
           <a
             v-if="docUrl"
             :href="docUrl"
@@ -134,7 +134,7 @@
           <!-- Language Switcher -->
           <LocaleSwitcher />
 
-          <router-link class="btn btn-secondary btn-sm" to="/developer-docs">{{ t('openPlatform.docs') }}</router-link>
+          <a class="btn btn-secondary btn-sm" href="/developer-docs/">{{ t('openPlatform.docs') }}</a>
           <!-- Doc Link -->
           <a
             v-if="docUrl"

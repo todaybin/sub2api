@@ -19,12 +19,15 @@ const (
 )
 
 type Model struct {
+	Engine                 string   `json:"engine,omitempty"`
+	Default                bool     `json:"default,omitempty"`
 	Mode                   string   `json:"mode,omitempty"`
 	ID                     string   `json:"id"`
 	Label                  string   `json:"label"`
 	Kind                   string   `json:"kind"`
 	Provider               string   `json:"provider"`
 	AccountID              int64    `json:"accountId"`
+	AccountIDs             []int64  `json:"accountIds,omitempty"`
 	UpstreamModel          string   `json:"upstreamModel"`
 	ResourceID             string   `json:"resourceId"`
 	Region                 string   `json:"region"`
@@ -49,7 +52,27 @@ func (m Model) EffectiveMode() string {
 	return ModeSingle
 }
 
+const MaxSupplierAccounts = 20
+
+// SupplierAccountIDs 返回有序供应商账号，并兼容旧的单账号配置。
+func (m Model) SupplierAccountIDs() []int64 {
+	if len(m.AccountIDs) != 0 {
+		return m.AccountIDs
+	}
+	return []int64{m.AccountID}
+}
+
 func (m Model) Validate() error {
+	if len(m.AccountIDs) > MaxSupplierAccounts || (len(m.AccountIDs) > 0 && m.AccountIDs[0] != m.AccountID) {
+		return fmt.Errorf("语音供应商账号列表无效")
+	}
+	seenAccounts := make(map[int64]bool, len(m.AccountIDs))
+	for _, id := range m.AccountIDs {
+		if id <= 0 || seenAccounts[id] {
+			return fmt.Errorf("语音供应商账号列表包含无效或重复账号")
+		}
+		seenAccounts[id] = true
+	}
 	if mode := m.EffectiveMode(); mode != ModeRealtime && mode != ModeSingle {
 		return fmt.Errorf("语音服务模式无效")
 	}
@@ -81,7 +104,16 @@ func (m Model) Validate() error {
 	if m.Provider == "volcengine" && m.ResourceID == "" {
 		return fmt.Errorf("火山语音必须配置资源 ID")
 	}
-	if m.Provider == "aliyun" && m.Kind == "asr" && m.Region != "cn-shanghai" {
+	if m.Engine != "" && (m.Provider != "aliyun" || m.Kind != "asr" || m.Engine != "dashscope" && m.Engine != "nls") {
+		return fmt.Errorf("语音接入类型无效")
+	}
+	if m.Engine == "dashscope" && (m.Region != "cn-beijing" || m.UpstreamModel != "qwen-audio-3.1-asr-flash-streaming" && m.UpstreamModel != "fun-asr-realtime") {
+		return fmt.Errorf("百炼识别模型或地域无效")
+	}
+	if m.Default && !m.Enabled {
+		return fmt.Errorf("SPEECH_DEFAULT_INVALID")
+	}
+	if m.Provider == "aliyun" && m.Kind == "asr" && m.Engine != "dashscope" && m.Region != "cn-shanghai" {
 		return fmt.Errorf("首版阿里 NLS 仅开放上海地域")
 	}
 	if m.Provider == "aliyun" && m.Kind == "tts" && (m.UpstreamModel == "" || m.Region != "cn-beijing") {
@@ -118,6 +150,12 @@ func (m Model) ASRLanguage(language string) (string, error) {
 		return "", fmt.Errorf("SPEECH_ASR_LANGUAGE_CONFIG_INVALID")
 	}
 	fixed := m.Languages[0]
+	if m.Engine == "dashscope" {
+		if fixed != "auto" || language != "" && language != "auto" {
+			return "", fmt.Errorf("SPEECH_LANGUAGE_UNSUPPORTED")
+		}
+		return fixed, nil
+	}
 	if m.Provider == "volcengine" && fixed != "auto" {
 		return "", fmt.Errorf("SPEECH_ASR_LANGUAGE_CONFIG_INVALID")
 	}

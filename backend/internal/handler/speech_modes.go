@@ -206,14 +206,8 @@ func (h *OpenAIGatewayHandler) SpeechTranscription(c *gin.Context) {
 	}
 	complete := false
 	defer func() { endSpeechMode(store, session.ID, complete) }()
-	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
-	if err != nil {
-		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
-		return
-	}
-	release, err := h.speechSlots(c, key, session.Model.AccountID, credentials.MaxConcurrency)
-	if err != nil {
-		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+	adapter, credentials, release := h.selectSpeechSupplier(c, store, session, key)
+	if release == nil {
 		return
 	}
 	defer release()
@@ -307,18 +301,16 @@ func (h *OpenAIGatewayHandler) SpeechSynthesisStream(c *gin.Context) {
 	}
 	complete := false
 	defer func() { endSpeechMode(store, session.ID, complete) }()
-	adapter, credentials, err := h.gatewayService.SpeechAdapter(c.Request.Context(), session.Model)
-	streaming, ok := adapter.(speech.StreamingSynthesizer)
-	if err != nil || !ok {
-		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
-		return
-	}
-	release, err := h.speechSlots(c, key, session.Model.AccountID, credentials.MaxConcurrency)
-	if err != nil {
-		speechError(c, 429, "SPEECH_CONCURRENCY_LIMIT")
+	adapter, credentials, release := h.selectSpeechSupplier(c, store, session, key)
+	if release == nil {
 		return
 	}
 	defer release()
+	streaming, ok := adapter.(speech.StreamingSynthesizer)
+	if !ok {
+		speechError(c, 503, "SPEECH_PROVIDER_UNAVAILABLE")
+		return
+	}
 	conn, err := ws.Accept(c.Writer, c.Request, &ws.AcceptOptions{})
 	if err != nil {
 		return

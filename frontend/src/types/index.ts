@@ -248,6 +248,7 @@ export interface PublicSettings {
   compact_home_enabled: boolean
   hide_ccs_import_button: boolean
   payment_enabled: boolean
+  payment_api_only?: boolean
   risk_control_enabled: boolean
   table_default_page_size: number
   table_page_size_options: number[]

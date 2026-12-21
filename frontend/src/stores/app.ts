@@ -56,6 +56,9 @@ export const useAppStore = defineStore('app', () => {
 
   const hasActiveToasts = computed(() => toasts.value.length > 0)
   const backendModeEnabled = computed(() => cachedPublicSettings.value?.backend_mode_enabled ?? false)
+  const canCreateSitePaymentOrder = computed(() =>
+    cachedPublicSettings.value?.payment_enabled !== false && cachedPublicSettings.value?.payment_api_only !== true
+  )
 
   const loadingCount = ref<number>(0)
 
@@ -488,6 +491,7 @@ export const useAppStore = defineStore('app', () => {
     // Computed
     hasActiveToasts,
     backendModeEnabled,
+    canCreateSitePaymentOrder,
 
     // Actions
     toggleSidebar,

@@ -61,6 +61,27 @@ func (r *usageBillingRepository) RedeemSpeechSession(ctx context.Context, hash, 
 	s.State = "active"
 	return s, err
 }
+
+// PinSpeechAccount 在调用供应商前保存实际账号，供在线结算和恢复使用。
+func (r *usageBillingRepository) PinSpeechAccount(ctx context.Context, session string, account int64) error {
+	result, err := r.db.ExecContext(ctx, `UPDATE speech_sessions AS s
+		SET model = jsonb_set(model - 'accountIds', '{accountId}', to_jsonb($2::bigint))
+		WHERE id=$1 AND state='active'
+		  AND model->'accountIds' @> jsonb_build_array($2::bigint)
+		  AND `+speechApplicationActive, session, account)
+	if err != nil {
+		return fmt.Errorf("保存语音会话供应商账号: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return fmt.Errorf("语音会话账号已锁定或会话不可用")
+	}
+	return nil
+}
+
 func (r *usageBillingRepository) GetSpeechSession(ctx context.Context, id string, key int64) (*service.SpeechSessionRecord, error) {
 	s := &service.SpeechSessionRecord{}
 	var model, rawScope []byte

@@ -85,7 +85,7 @@
 </div></AppLayout></template>
 <script setup lang="ts">
 import {computed,reactive,ref} from 'vue'
-import {onBeforeRouteLeave} from 'vue-router'
+import {onBeforeRouteLeave,useRoute} from 'vue-router'
 import {useI18n} from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -99,7 +99,7 @@ import SpeechServicesPanel from './SpeechServicesPanel.vue'
 const {t}=useI18n()
 const tabs = [{id:'services',label:'services'},{id:'accounts',label:'accounts'},{id:'reconciliation',label:'reconciliationTab'}] as const
 type Tab = typeof tabs[number]['id']
-const activeTab = ref<Tab>('services')
+const activeTab = ref<Tab>(useRoute().query.tab === 'accounts' ? 'accounts' : 'services')
 const accountSaving = ref(false)
 const serviceBusy = ref(false)
 const opened = reactive(new Set<Tab>(['services']))

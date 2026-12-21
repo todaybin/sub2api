@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -1034,6 +1035,43 @@ func TestHTMLCache(t *testing.T) {
 }
 
 // Benchmark tests
+func TestDeveloperDocsStaticRoutes(t *testing.T) {
+	dist := fstest.MapFS{
+		"developer-docs/index.html":                 {Data: []byte(`<h2 id="payment">支付接入</h2>`)},
+		"developer-docs/payment.html":               {Data: []byte(`<script nonce="__CSP_NONCE_VALUE__">window.test=true</script>`)},
+		"developer-docs/404.html":                   {Data: []byte("文档页面不存在")},
+		"developer-docs/open-platform.openapi.json": {Data: []byte(`{"openapi":"3.1.0"}`)},
+	}
+	engine := gin.New()
+	files := http.FileServer(http.FS(dist))
+	engine.Use(func(c *gin.Context) {
+		c.Set(middleware.CSPNonceKey, "fixture-nonce")
+		if !serveDeveloperDocs(c, dist, files) {
+			c.String(http.StatusOK, "首页")
+		}
+	})
+	for _, item := range []struct {
+		path, body, location string
+		status               int
+	}{
+		{"/developer-docs?from=home", "", "/developer-docs/?from=home", 308},
+		{"/developer-docs/", `id="payment"`, "", 200},
+		{"/developer-docs/payment", `nonce="fixture-nonce"`, "", 200},
+		{"/developer-docs/open-platform.openapi.json", `"openapi":"3.1.0"`, "", 200},
+		{"/developer-docs/missing", "文档页面不存在", "", 404},
+		{"/developer-docs/missing.js", "文档页面不存在", "", 404},
+		{"/", "首页", "", 200},
+	} {
+		t.Run(item.path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, item.path, nil))
+			require.Equal(t, item.status, response.Code)
+			require.Equal(t, item.location, response.Header().Get("Location"))
+			require.Contains(t, response.Body.String(), item.body)
+		})
+	}
+}
+
 func BenchmarkReplaceNoncePlaceholder(b *testing.B) {
 	html := []byte(`<!DOCTYPE html><html><head><script nonce="__CSP_NONCE_VALUE__">window.__APP_CONFIG__={"test":"data"};</script></head><body></body></html>`)
 	nonce := "abcdefghijklmnop123456=="
