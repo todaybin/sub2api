@@ -85,13 +85,15 @@ type AffiliateInvitee struct {
 }
 
 type AffiliateDetail struct {
-	UserID          int64   `json:"user_id"`
-	AffCode         string  `json:"aff_code"`
-	InviterID       *int64  `json:"inviter_id,omitempty"`
-	AffCount        int     `json:"aff_count"`
-	AffQuota        float64 `json:"aff_quota"`
-	AffFrozenQuota  float64 `json:"aff_frozen_quota"`
-	AffHistoryQuota float64 `json:"aff_history_quota"`
+	BalanceClaimed  string                 `json:"balance_claimed"`
+	Points          AffiliatePointsSummary `json:"points"`
+	UserID          int64                  `json:"user_id"`
+	AffCode         string                 `json:"aff_code"`
+	InviterID       *int64                 `json:"inviter_id,omitempty"`
+	AffCount        int                    `json:"aff_count"`
+	AffQuota        float64                `json:"aff_quota"`
+	AffFrozenQuota  float64                `json:"aff_frozen_quota"`
+	AffHistoryQuota float64                `json:"aff_history_quota"`
 	// EffectiveRebateRatePercent 是当前用户作为邀请人时实际生效的返利比例：
 	// 优先用户自己的专属比例（aff_rebate_rate_percent），否则回退到全局比例。
 	// 用于在用户的 /affiliate 页面直观展示「分享后能拿到多少」。
@@ -166,6 +168,9 @@ type AffiliateInviteRecord struct {
 // 的流水没有订单信息，OrderID/OrderAmount/PayAmount 为 nil；被邀请人账号被删除时
 // InviteeID 为 nil。
 type AffiliateRebateRecord struct {
+	Asset           string    `json:"asset"`
+	Source          string    `json:"source"`
+	UsageRequestID  string    `json:"usage_request_id,omitempty"`
 	OrderID         *int64    `json:"order_id"`
 	OutTradeNo      string    `json:"out_trade_no"`
 	InviterID       int64     `json:"inviter_id"`
@@ -277,7 +282,17 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 	if err != nil {
 		return nil, err
 	}
+	points := AffiliatePointsSummary{Available: "0", Frozen: "0", Claimed: "0"}
+	balanceClaimed := "0"
+	if repo, ok := s.repo.(affiliateUsageRepository); ok {
+		points, balanceClaimed, err = repo.AffiliatePoints(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &AffiliateDetail{
+		Points:                     points,
+		BalanceClaimed:             balanceClaimed,
 		UserID:                     summary.UserID,
 		AffCode:                    summary.AffCode,
 		InviterID:                  summary.InviterID,
@@ -379,35 +394,42 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 		return 0, nil
 	}
 
-	// 单人上限检查：精确截断到剩余额度
+	var cap float64
+	var freezeHours int
 	if s.settingService != nil {
-		if perInviteeCap := s.settingService.GetAffiliateRebatePerInviteeCap(ctx); perInviteeCap > 0 {
+		cap = s.settingService.GetAffiliateRebatePerInviteeCap(ctx)
+		freezeHours = s.settingService.GetAffiliateRebateFreezeHours(ctx)
+	}
+	var credited float64
+	accrue := func(ctx context.Context) error {
+		// 同一邀请人的充值和消费返利共享余额上限。
+		if cap > 0 {
 			existing, err := s.repo.GetAccruedRebateFromInvitee(ctx, *inviteeSummary.InviterID, inviteeUserID)
 			if err != nil {
-				return 0, err
+				return err
 			}
-			if existing >= perInviteeCap {
-				return 0, nil
+			if existing >= cap {
+				return nil
 			}
-			if remaining := perInviteeCap - existing; rebate > remaining {
+			if remaining := cap - existing; rebate > remaining {
 				rebate = roundTo(remaining, 8)
 			}
 		}
+		applied, err := s.repo.AccrueQuota(ctx, *inviteeSummary.InviterID, inviteeUserID, rebate, freezeHours, sourceOrderID)
+		if err != nil {
+			return err
+		}
+		if applied {
+			credited = rebate
+		}
+		return nil
 	}
-
-	var freezeHours int
-	if s.settingService != nil {
-		freezeHours = s.settingService.GetAffiliateRebateFreezeHours(ctx)
+	if repo, ok := s.repo.(affiliateUsageRepository); ok {
+		err = repo.WithAffiliateQuotaLock(ctx, *inviteeSummary.InviterID, accrue)
+	} else {
+		err = accrue(ctx)
 	}
-
-	applied, err := s.repo.AccrueQuota(ctx, *inviteeSummary.InviterID, inviteeUserID, rebate, freezeHours, sourceOrderID)
-	if err != nil {
-		return 0, err
-	}
-	if !applied {
-		return 0, nil
-	}
-	return rebate, nil
+	return credited, err
 }
 
 // resolveRebateRatePercent returns the inviter's exclusive rate when set,

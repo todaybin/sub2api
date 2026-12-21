@@ -364,15 +364,27 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 	}
 
 	running := newBalance.Add(group.sum)
+	var requests, debits []string
+	var keys []int64
 	for _, i := range group.indexes {
 		cost := usageBillingAmount(cmds[i].BalanceCost)
 		sufficient := running.GreaterThanOrEqual(cost)
+		if debit := decimal.Min(cost, running); debit.IsPositive() {
+			requests = append(requests, cmds[i].RequestID)
+			keys = append(keys, cmds[i].APIKeyID)
+			debits = append(debits, debit.String())
+		}
 		running = running.Sub(cost)
 		balance := running.InexactFloat64()
 		outcomes[i].Result.NewBalance = &balance
 		outcomes[i].Result.BalanceOverdrafted = !sufficient
 	}
-	return nil
+	if len(requests) > 0 {
+		_, err = tx.ExecContext(ctx, `SELECT enqueue_affiliate_usage_rebate(t.request_id,t.api_key_id,'balance',$1,t.debit)
+			FROM unnest($2::text[],$3::bigint[],$4::numeric[]) AS t(request_id,api_key_id,debit)`,
+			userID, pq.Array(requests), pq.Array(keys), pq.Array(debits))
+	}
+	return err
 }
 
 func applyUsageBillingBatchAPIKeys(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {

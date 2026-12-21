@@ -845,6 +845,7 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/open-platform', label: t('openPlatform.title'), icon: KeyIcon, hideInSimpleMode: true },
+    { path: '/admin/recharge-packages', label: t('openPlatform.packages'), icon: KeyIcon, hideInSimpleMode: true },
     { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true }
   ]

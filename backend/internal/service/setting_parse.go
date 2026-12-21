@@ -129,6 +129,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAffiliateRebateRate:                       strconv.FormatFloat(AffiliateRebateRateDefault, 'f', 8, 64),
 		SettingKeyAffiliateRebateFreezeHours:                strconv.Itoa(AffiliateRebateFreezeHoursDefault),
 		SettingKeyAffiliateRebateDurationDays:               strconv.Itoa(AffiliateRebateDurationDaysDefault),
+		SettingKeyAffiliatePointsPerInviteeCap:              "0",
 		SettingKeyAffiliateRebatePerInviteeCap:              strconv.FormatFloat(AffiliateRebatePerInviteeCapDefault, 'f', 2, 64),
 		SettingKeyDefaultUserRPMLimit:                       "0",
 		SettingKeyDefaultSubscriptions:                      "[]",
@@ -425,6 +426,9 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 			durationDays = AffiliateRebateDurationDaysMax
 		}
 		result.AffiliateRebateDurationDays = durationDays
+	}
+	if pointsCap, err := strconv.ParseFloat(settings[SettingKeyAffiliatePointsPerInviteeCap], 64); err == nil && pointsCap >= 0 && pointsCap <= 1e14 {
+		result.AffiliatePointsPerInviteeCap = pointsCap
 	}
 	if perInviteeCap, err := strconv.ParseFloat(settings[SettingKeyAffiliateRebatePerInviteeCap], 64); err == nil && perInviteeCap >= 0 {
 		result.AffiliateRebatePerInviteeCap = perInviteeCap

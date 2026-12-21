@@ -62,6 +62,8 @@ func (s *PaymentOrderExpiryService) Start() {
 	if s.paymentSvc.entClient != nil && s.paymentSvc.configService != nil {
 		s.wg.Add(1)
 		go s.runOpenPlatformWebhooks()
+		s.wg.Add(1)
+		go s.runAffiliateUsageRebates()
 	}
 	go func() {
 		defer s.wg.Done()
@@ -102,11 +104,13 @@ func (s *PaymentOrderExpiryService) runOnce() {
 	defer release()
 
 	if s.paymentSvc.entClient != nil {
-  refundCtx,stop:=context.WithTimeout(context.Background(),expiryCheckTimeout)
-  err:=s.paymentSvc.reconcileOpenPlatformRefunds(refundCtx)
-  stop()
-  if err!=nil {slog.Warn("恢复开放平台退款失败","error",err)}
- }
+		refundCtx, stop := context.WithTimeout(context.Background(), expiryCheckTimeout)
+		err := s.paymentSvc.reconcileOpenPlatformRefunds(refundCtx)
+		stop()
+		if err != nil {
+			slog.Warn("恢复开放平台退款失败", "error", err)
+		}
+	}
 
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), expiryCheckTimeout)
 	recovered, err := s.paymentSvc.ReconcilePendingPaymentOrders(reconcileCtx)

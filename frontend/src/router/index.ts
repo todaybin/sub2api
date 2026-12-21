@@ -376,6 +376,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'openPlatform.title' },
   },
   {
+    path: '/admin/recharge-packages',
+    name: 'AdminOpenPlatformPackages',
+    component: () => import('@/views/admin/OpenPlatformPackagesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'openPlatform.packages' },
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),

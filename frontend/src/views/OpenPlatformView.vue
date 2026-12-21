@@ -16,31 +16,18 @@
       <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
 
       <template v-if="tab === 'applications'">
-        <form class="card space-y-4 p-4" @submit.prevent="createApplication">
-          <h2 class="font-medium">{{ t(admin ? 'openPlatform.createApp' : 'openPlatform.apply') }}</h2>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <label v-if="admin">
-              <span class="input-label">{{ t('openPlatform.owner') }}</span>
-              <input v-model.number="application.owner_id" class="input" type="number" min="1" required />
-            </label>
-            <label>
-              <span class="input-label">{{ t('openPlatform.name') }}</span>
-              <input v-model.trim="application.name" class="input" maxlength="100" required />
-            </label>
-            <label>
-              <span class="input-label">{{ t('openPlatform.mode') }}</span>
-              <select v-model="application.mode" class="input">
-                <option value="shared">{{ t('openPlatform.shared') }}</option>
-                <option value="merchant">{{ t('openPlatform.merchant') }}</option>
-              </select>
-            </label>
-            <label>
-              <span class="input-label">{{ t('openPlatform.purpose') }}</span>
-              <input v-model.trim="application.purpose" class="input" maxlength="500" />
-            </label>
-          </div>
-          <button class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
-        </form>
+        <div class="flex justify-end">
+          <button type="button" class="btn btn-primary" :disabled="busy" @click="openApplicationDialog">
+            {{ t(admin ? 'openPlatform.createApp' : 'openPlatform.apply') }}
+          </button>
+        </div>
+        <div v-if="applicationRefreshError" class="flex flex-wrap items-center gap-3">
+          <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+            {{ t(admin ? 'openPlatform.creationRefreshFailed' : 'openPlatform.applicationRefreshFailed') }}
+          </p>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy"
+            @click="perform(refreshApplicationsAfterCreate)">{{ t('openPlatform.refresh') }}</button>
+        </div>
 
         <DataTable :data="applications" :columns="applicationColumns" :loading="busy">
           <template #cell-mode="{ row }">{{ t('openPlatform.' + row.mode) }}</template>
@@ -66,7 +53,11 @@
             <span v-if="wallet" class="text-sm">{{ t('openPlatform.available') }} {{ wallet.available }} · {{ t('openPlatform.reserved') }} {{ wallet.reserved }}</span>
           </div>
           <p v-if="selected.review_reason">{{ selected.review_reason }}</p>
-          <template v-if="selected.status === 'active'">
+          <div class="flex gap-2">
+            <button type="button" :class="['btn', !showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="showPayment = false">{{ t('openPlatform.details') }}</button>
+            <button type="button" :class="['btn', showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="openPaymentInfo">{{ t('openPlatform.paymentInfo') }}</button>
+          </div>
+          <template v-if="selected.status === 'active' && !showPayment">
             <form v-if="admin" class="flex flex-wrap items-end gap-2" @submit.prevent="saveInferenceKey">
               <label>
                 <span class="input-label">{{ t('openPlatform.inferenceKey') }}</span>
@@ -101,62 +92,64 @@
             </ul>
             <button v-if="keys.length === 100" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="nextKeys">{{ t('openPlatform.next') }}</button>
             <button v-if="keysBefore" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadKeys(0)">{{ t('openPlatform.previous') }}</button>
-            <form v-if="rechargePackages.length && methods.length" class="grid items-end gap-3 sm:grid-cols-3" @submit.prevent="recharge">
-              <label>
-                <span class="input-label">{{ t('openPlatform.packages') }}</span>
-                <select v-model.number="rechargePackage" class="input" required @change="paymentMethod = ''; orderNumber = ''">
-                  <option disabled :value="0">{{ t('openPlatform.selectPackage') }}</option>
-                  <option v-for="item in rechargePackages" :key="item.id" :value="item.id">{{ item.name }} · {{ item.price }} {{ item.currency }}</option>
-                </select>
-              </label>
-              <label>
-                <span class="input-label">{{ t('openPlatform.method') }}</span>
-                <select v-model="paymentMethod" class="input" required @change="orderNumber = ''">
-                  <option disabled value="">{{ t('openPlatform.selectMethod') }}</option>
-                  <option v-for="item in matchingMethods" :key="item.payment_method" :value="item.payment_method">{{ item.payment_method }}</option>
-                </select>
-              </label>
-              <button class="btn btn-primary" :disabled="busy || !rechargePackage || !paymentMethod">{{ t('openPlatform.recharge') }}</button>
-            </form>
-            <div v-if="rechargePackageOffset || rechargePackages.length === 100" class="flex gap-2">
-              <button v-if="rechargePackageOffset" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadRechargePackages(rechargePackageOffset - 100)">{{ t('openPlatform.previous') }}</button>
-              <button v-if="rechargePackages.length === 100" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadRechargePackages(rechargePackageOffset + 100)">{{ t('openPlatform.next') }}</button>
+          </template>
+          <section v-if="showPayment" class="space-y-4">
+            <p v-if="selected.status !== 'active'">{{ t('openPlatform.status.' + selected.status) }}</p>
+            <template v-else>
+              <h3 class="font-medium">{{ t('openPlatform.packages') }}</h3>
+              <p v-if="!rechargePackages.length">{{ t('openPlatform.noPackages') }}</p>
+              <DataTable v-else :data="rechargePackages" :columns="columns(['id', 'name', 'price', 'points', 'actions'])" :loading="busy">
+                <template #cell-price="{ row }">{{ row.price }} CNY</template>
+                <template #cell-actions="{ row }">
+                  <button type="button" class="btn btn-secondary btn-sm" @click="copyText(String(row.id))">{{ t('openPlatform.copyID') }}</button>
+                </template>
+              </DataTable>
+              <h3 class="font-medium">{{ t('openPlatform.method') }}</h3>
+              <p v-if="!methods.length">{{ t(rechargePackage ? 'openPlatform.noPackageMethods' : 'openPlatform.noMethods') }}</p>
+              <p v-else>{{ methods.map(item => item.payment_method).join(' · ') }}</p>
+              <form v-if="rechargePackages.length" class="grid items-end gap-3 sm:grid-cols-3" @submit.prevent="recharge">
+                <label>
+                  <span class="input-label">{{ t('openPlatform.packages') }}</span>
+                  <select v-model.number="rechargePackage" class="input" :disabled="busy" required @change="selectRechargePackage">
+                    <option disabled :value="0">{{ t('openPlatform.selectPackage') }}</option>
+                    <option v-for="item in rechargePackages" :key="item.id" :value="item.id">{{ item.name }} · {{ item.price }} {{ item.currency }}</option>
+                  </select>
+                </label>
+                <label>
+                  <span class="input-label">{{ t('openPlatform.method') }}</span>
+                  <select v-model="paymentMethod" class="input" :disabled="busy" required @change="orderNumber = ''">
+                    <option disabled value="">{{ t('openPlatform.selectMethod') }}</option>
+                    <option v-for="item in methods" :key="item.payment_method" :value="item.payment_method">{{ item.payment_method }}</option>
+                  </select>
+                </label>
+                <button class="btn btn-primary" :disabled="busy || !rechargePackage || !paymentMethod || !methods.length">{{ t('openPlatform.recharge') }}</button>
+              </form>
+              <div v-if="rechargePackageOffset || rechargePackages.length === 100" class="flex gap-2">
+                <button v-if="rechargePackageOffset" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadRechargePackages(rechargePackageOffset - 100)">{{ t('openPlatform.previous') }}</button>
+                <button v-if="rechargePackages.length === 100" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadRechargePackages(rechargePackageOffset + 100)">{{ t('openPlatform.next') }}</button>
+              </div>
+              <a v-if="checkoutURL" :href="checkoutURL" class="btn btn-primary" target="_blank" rel="noopener noreferrer">{{ t('openPlatform.openCheckout') }}</a>
+            </template>
+            <h3 class="font-medium">{{ t('openPlatform.paymentAPI') }}</h3>
+            <p>{{ t('openPlatform.paymentAPIScope') }}</p>
+            <code class="break-all">{{ paymentBaseURL }}</code>
+            <div v-for="entry in paymentEndpoints" :key="entry[0]" class="flex flex-wrap items-center justify-between gap-2">
+              <span><code>{{ entry[0] }}</code> · {{ t('openPlatform.' + entry[1]) }}</span>
             </div>
-            <a v-if="checkoutURL" :href="checkoutURL" class="btn btn-primary" target="_blank" rel="noopener noreferrer">{{ t('openPlatform.openCheckout') }}</a>
+            <pre class="overflow-x-auto rounded-lg bg-gray-100 p-3 text-sm dark:bg-dark-800">{{ paymentExample }}</pre>
+            <button type="button" class="btn btn-secondary btn-sm" @click="copyText(paymentExample)">{{ t('openPlatform.copy') }}</button>
+            <span v-if="copied" role="status" class="ml-2">{{ t('openPlatform.copied') }}</span>
+            <details class="space-y-2">
+              <summary class="cursor-pointer font-medium">{{ t('openPlatform.paymentResponseExample') }}</summary>
+              <pre class="overflow-x-auto rounded-lg bg-gray-100 p-3 text-sm dark:bg-dark-800">{{ paymentResponse }}</pre>
+            </details>
+            <router-link class="btn btn-secondary btn-sm" to="/developer-docs#payment">{{ t('openPlatform.docs') }}</router-link>
+          </section>
+          <template v-else-if="selected.status === 'active'">
             <OpenPlatformVideoRecovery v-if="admin" :key="selected.id" :path="applicationPath()" @changed="refreshWallet" />
             <OpenPlatformApplicationDetails :key="selected.id" :path="applicationPath()" :mode="selected.mode" @changed="refreshWallet" />
           </template>
         </div>
-      </template>
-
-      <template v-else-if="tab === 'packages'">
-        <form class="card space-y-4 p-4" @submit.prevent="savePackage">
-          <h2 class="font-medium">{{ t(packageID ? 'common.edit' : 'openPlatform.createPackage') }}</h2>
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label v-for="field in packageFields" :key="field">
-              <span class="input-label">{{ t('openPlatform.' + field) }}</span>
-              <input v-model.trim="packageDraft[field]" class="input" required />
-            </label>
-            <label>
-              <span class="input-label">{{ t('openPlatform.sort') }}</span>
-              <input v-model.number="packageDraft.sort_order" class="input" type="number" min="0" max="1000000" required />
-            </label>
-            <label class="flex items-center gap-2">
-              <input v-model="packageDraft.enabled" type="checkbox" />
-              {{ t('openPlatform.forSale') }}
-            </label>
-          </div>
-          <div class="flex gap-2">
-            <button class="btn btn-primary" :disabled="busy">{{ t('common.save') }}</button>
-            <button v-if="packageID" type="button" class="btn btn-secondary" @click="editPackage()">{{ t('common.cancel') }}</button>
-          </div>
-        </form>
-        <DataTable :data="packages" :columns="packageColumns" :loading="busy">
-          <template #cell-enabled="{ row }">{{ t(row.enabled ? 'openPlatform.forSale' : 'openPlatform.offSale') }}</template>
-          <template #cell-actions="{ row }">
-            <button type="button" class="btn btn-secondary btn-sm" @click="editPackage(row)">{{ t('common.edit') }}</button>
-          </template>
-        </DataTable>
       </template>
 
       <template v-else>
@@ -179,6 +172,44 @@
         <button type="button" class="btn btn-secondary" :disabled="busy || !pageHistory.length" @click="previousPage">{{ t('openPlatform.previous') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="busy || !hasNextPage" @click="nextPage">{{ t('openPlatform.next') }}</button>
       </div>
+      <BaseDialog :show="applicationDialogOpen" :title="t(admin ? 'openPlatform.createApp' : 'openPlatform.apply')"
+        :close-on-escape="!creatingApplication" :show-close-button="!creatingApplication" @close="closeApplicationDialog">
+        <form id="open-platform-create" novalidate @submit.prevent="createApplication">
+          <fieldset class="grid gap-4 sm:grid-cols-2" :disabled="creatingApplication">
+            <label v-if="admin">
+              <span class="input-label">{{ t('openPlatform.owner') }}</span>
+              <input v-model.number="application.owner_id" name="owner_id" class="input" type="number" min="1" step="1" required />
+            </label>
+            <label :class="{ 'sm:col-span-2': !admin }">
+              <span class="input-label">{{ t('openPlatform.applicationName') }}</span>
+              <input v-model.trim="application.name" name="name" class="input" required />
+            </label>
+            <label class="sm:col-span-2">
+              <span class="input-label">{{ t('openPlatform.mode') }}</span>
+              <select v-model="application.mode" class="input" aria-describedby="open-platform-create-mode-hint">
+                <option value="shared">{{ t('openPlatform.shared') }}</option>
+                <option value="merchant">{{ t('openPlatform.merchant') }}</option>
+              </select>
+              <span id="open-platform-create-mode-hint" class="input-hint">
+                {{ t(application.mode === 'shared' ? 'openPlatform.sharedModeHint' : 'openPlatform.merchantModeHint') }}
+              </span>
+            </label>
+            <label class="sm:col-span-2">
+              <span class="input-label">{{ t('openPlatform.purpose') }}</span>
+              <textarea v-model.trim="application.purpose" name="purpose" class="input" rows="3"></textarea>
+            </label>
+          </fieldset>
+          <p v-if="applicationError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ applicationError }}</p>
+        </form>
+        <template #footer>
+          <button type="button" class="btn btn-secondary" :disabled="creatingApplication" @click="closeApplicationDialog">
+            {{ t('common.cancel') }}
+          </button>
+          <button type="submit" form="open-platform-create" class="btn btn-primary" :disabled="creatingApplication || busy">
+            {{ t(creatingApplication ? 'openPlatform.submittingApplication' : admin ? 'openPlatform.createApp' : 'openPlatform.submitApplication') }}
+          </button>
+        </template>
+      </BaseDialog>
       <BaseDialog :show="!!reviewApplication" :title="t(reviewStatus === 'active' ? 'openPlatform.approve' : 'openPlatform.reject')" @close="reviewApplication = undefined">
         <form id="open-platform-review" class="space-y-4" @submit.prevent="confirmReview">
           <p>{{ reviewApplication?.name }}</p>
@@ -203,6 +234,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
+import { buildApiUrl } from '@/api/url'
 import DataTable from '@/components/common/DataTable.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -252,13 +284,17 @@ const { t } = useI18n()
 const route = useRoute()
 const admin = computed(() => route.path.startsWith('/admin/'))
 const api = computed(() => (admin.value ? '/admin' : '/user') + '/open-platform')
-const tabs = computed(() => admin.value ? ['applications', 'packages', 'orders'] : ['applications'])
+const tabs = computed(() => admin.value ? ['applications', 'orders'] : ['applications'])
 const tab = ref('applications')
 const selected = ref<Application>()
 const applications = ref<Application[]>([])
-const application = ref({ owner_id: 0, name: '', purpose: '', mode: 'shared' })
+const makeApplication = () => ({ owner_id: undefined as number | undefined, name: '', purpose: '', mode: 'shared' as Application['mode'] })
+const application = ref(makeApplication())
+const applicationDialogOpen = ref(false)
+const creatingApplication = ref(false)
+const applicationError = ref('')
+const applicationRefreshError = ref(false)
 const wallet = ref<{ available: string; reserved: string }>()
-const packages = ref<Package[]>([])
 const keys = ref<ApplicationKey[]>([])
 const keysBefore = ref(0)
 const rechargePackages = ref<Package[]>([])
@@ -271,11 +307,7 @@ const reviewStatus = ref<Application['status']>('active')
 const reviewReason = ref('')
 const pageCursor = ref(0)
 const pageHistory = ref<number[]>([])
-const hasNextPage = computed(() => (tab.value === 'applications' ? applications.value.length : tab.value === 'orders' ? orders.value.length : packages.value.length) === 100)
-const packageFields = ['name', 'price', 'currency', 'points'] as const
-const makePackage = () => ({ name: '', price: '', currency: 'CNY', points: '', sort_order: 0, enabled: false })
-const packageDraft = ref(makePackage())
-const packageID = ref(0)
+const hasNextPage = computed(() => (tab.value === 'applications' ? applications.value.length : orders.value.length) === 100)
 const orderFilter = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -289,10 +321,43 @@ const rechargePackage = ref(0)
 const paymentMethod = ref('')
 const orderNumber = ref('')
 const checkoutURL = ref('')
-const matchingMethods = computed(() => methods.value.filter(method => method.currency === rechargePackages.value.find(item => item.id === rechargePackage.value)?.currency))
+const showPayment = ref(false)
+const copied = ref(false)
+const paymentBaseURL = new URL(buildApiUrl('/open-platform'), window.location.origin).href
+const paymentEndpoints = [
+  ['GET /recharge-packages', 'packages'],
+  ['GET /payment-methods?package_id=12', 'method'],
+  ['POST /recharge-orders', 'createOrder'],
+  ['POST /public/checkout/resolve', 'checkout'],
+  ['GET /recharge-orders/{order_id}', 'verify'],
+  ['POST /recharge-orders/{order_id}/verify', 'verifyChannel'],
+]
+const paymentResponse = JSON.stringify({
+  code: 0, message: 'success', data: {
+    order_id: 101, status: 'PENDING', pay_amount: '10.00', currency: 'CNY', points: '1000',
+    checkout_url: '/open-platform/checkout?ticket=<ORDER_TICKET>',
+  },
+}, null, 2)
+const paymentExample = computed(() => [
+  'curl -X POST "' + paymentBaseURL + '/recharge-orders"',
+  '-H "Authorization: Bearer <APP_KEY>"',
+  '-H "Content-Type: application/json"',
+  "-d '" + JSON.stringify({
+    merchant_order_no: 'shop-001',
+    package_id: rechargePackage.value || 12,
+    payment_method: paymentMethod.value || methods.value[0]?.payment_method || '<PAYMENT_METHOD>',
+    external_user_id: 'customer-001',
+  }) + "'",
+].join(' ' + String.fromCharCode(92) + '\n  '))
+
+async function copyText(value: string) {
+  await perform(async () => {
+    await navigator.clipboard.writeText(value)
+    copied.value = true
+  })
+}
 const columns = (fields: string[]) => fields.map(key => ({ key, label: t('openPlatform.column.' + key) }))
 const applicationColumns = computed(() => columns(['id', 'name', 'owner_id', 'mode', 'status', 'actions']))
-const packageColumns = computed(() => columns(['id', 'name', 'price', 'currency', 'points', 'sort_order', 'enabled', 'actions']))
 const orderColumns = computed(() => columns(['order_id', 'merchant_order_no', 'package_name', 'pay_amount', 'status', 'actions']))
 
 async function perform(action: () => Promise<void>) {
@@ -302,19 +367,18 @@ async function perform(action: () => Promise<void>) {
   try {
     await action()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : t('openPlatform.failed')
+    const message = (cause as { message?: unknown } | null)?.message
+    error.value = typeof message === 'string' && message ? message : t('openPlatform.failed')
   } finally {
     busy.value = false
   }
 }
 
-async function loadItems() {
-  if (tab.value === 'packages') {
-    packages.value = (await apiClient.get<Package[]>(api.value + '/recharge-packages', { params: { offset: pageCursor.value } })).data
-  } else if (tab.value === 'orders') {
+async function loadItems(cursor = pageCursor.value) {
+  if (tab.value === 'orders') {
     orders.value = (await apiClient.get<RechargeOrder[]>(api.value + '/recharge-orders', { params: { merchant_order_no: orderFilter.value, before: pageCursor.value } })).data
   } else {
-    applications.value = (await apiClient.get<Application[]>(api.value + '/applications', { params: { before: pageCursor.value } })).data
+    applications.value = (await apiClient.get<Application[]>(api.value + '/applications', { params: { before: cursor } })).data
   }
 }
 
@@ -328,7 +392,7 @@ function nextPage() {
   return perform(async () => {
     const previous = pageCursor.value
     const last = tab.value === 'applications' ? applications.value.at(-1)?.id : orders.value.at(-1)?.order_id
-    pageCursor.value = tab.value === 'packages' ? previous + 100 : last || 0
+    pageCursor.value = last || 0
     try {
       await loadItems()
       pageHistory.value.push(previous)
@@ -356,18 +420,69 @@ function previousPage() {
 function switchTab(value: string) {
   if (busy.value) return
   tab.value = value
+  applicationRefreshError.value = false
   selected.value = undefined
   newSecret.value = ''
   checkoutURL.value = ''
   void load()
 }
 
-function createApplication() {
+function openApplicationDialog() {
+  application.value = makeApplication()
+  applicationError.value = ''
+  applicationDialogOpen.value = true
+}
+
+function closeApplicationDialog() {
+  if (creatingApplication.value) return
+  applicationDialogOpen.value = false
+  application.value = makeApplication()
+  applicationError.value = ''
+}
+
+async function refreshApplicationsAfterCreate() {
+  try {
+    await loadItems(0)
+    pageCursor.value = 0
+    pageHistory.value = []
+    applicationRefreshError.value = false
+  } catch {
+    applicationRefreshError.value = true
+  }
+}
+
+function createApplication(event: SubmitEvent) {
+  if (busy.value || creatingApplication.value || !applicationDialogOpen.value) return
+  const form = event.currentTarget as HTMLFormElement
+  const { owner_id, mode } = application.value
+  const name = application.value.name.trim()
+  const purpose = application.value.purpose.trim()
+  const invalid = (field: string, translation: string) => {
+    applicationError.value = t('openPlatform.' + translation)
+    const input = form.elements.namedItem(field)
+    if (input instanceof HTMLElement) input.focus()
+  }
+  if (admin.value && (typeof owner_id !== 'number' || !Number.isSafeInteger(owner_id) || owner_id <= 0)) {
+    return invalid('owner_id', 'invalidApplicationOwner')
+  }
+  if (!name || Array.from(name).length > 100) return invalid('name', 'invalidApplicationName')
+  if (Array.from(purpose).length > 500) return invalid('purpose', 'invalidApplicationPurpose')
+
+  const payload = admin.value ? { owner_id, name, purpose, mode } : { name, purpose, mode }
+  applicationError.value = ''
   return perform(async () => {
-    await apiClient.post(api.value + '/applications', application.value)
-    application.value.name = ''
-    application.value.purpose = ''
-    await loadItems()
+    creatingApplication.value = true
+    try {
+      await apiClient.post(api.value + '/applications', payload)
+    } catch (cause) {
+      const message = (cause as { message?: unknown } | null)?.message
+      applicationError.value = typeof message === 'string' && message ? message : t('openPlatform.failed')
+      return
+    } finally {
+      creatingApplication.value = false
+    }
+    closeApplicationDialog()
+    await refreshApplicationsAfterCreate()
   })
 }
 
@@ -402,6 +517,9 @@ function applicationPath() {
 function showApplication(row: Application) {
   return perform(async () => {
     selected.value = row
+    showPayment.value = false
+    copied.value = false
+    methods.value = []
     inferenceKey.value = row.inference_group_id || 0
     inferenceGroups.value = []
     newSecret.value = ''
@@ -416,17 +534,13 @@ function showApplication(row: Application) {
     wallet.value = undefined
     if (row.status !== 'active') return
     const path = applicationPath()
-    const [balance, issued, catalog, channels] = await Promise.all([
+    const [balance, issued] = await Promise.all([
       apiClient.get<{ available: string; reserved: string }>(path + '/wallet'),
       apiClient.get<ApplicationKey[]>(path + '/keys'),
-      apiClient.get<Package[]>(path + '/recharge-packages'),
-      apiClient.get<{ payment_method: string; currency: string }[]>(path + '/payment-methods'),
     ])
     if (admin.value) inferenceGroups.value = (await apiClient.get<{ id: number; name: string; platform: string }[]>(path + '/inference-groups')).data
     wallet.value = balance.data
     keys.value = issued.data
-    rechargePackages.value = catalog.data
-    methods.value = channels.data
   })
 }
 
@@ -455,14 +569,42 @@ function nextKeys() {
   return loadKeys(keys.value.at(-1)?.id || 0)
 }
 
-function loadRechargePackages(offset: number) {
+async function fetchRechargeMethods() {
+  methods.value = []
+  methods.value = (await apiClient.get<typeof methods.value>(applicationPath() + '/payment-methods', {
+    params: { package_id: rechargePackage.value || undefined },
+  })).data
+}
+
+function openPaymentInfo() {
   return perform(async () => {
-    rechargePackages.value = (await apiClient.get<Package[]>(applicationPath() + '/recharge-packages', { params: { offset } })).data
-    rechargePackageOffset.value = offset
-    rechargePackage.value = 0
+    showPayment.value = true
+    copied.value = false
+    if (selected.value?.status === 'active') await fetchRechargePackages(0)
+  })
+}
+
+function selectRechargePackage() {
+  return perform(async () => {
     paymentMethod.value = ''
     orderNumber.value = ''
+    checkoutURL.value = ''
+    await fetchRechargeMethods()
   })
+}
+
+function loadRechargePackages(offset: number) {
+  return perform(() => fetchRechargePackages(offset))
+}
+
+async function fetchRechargePackages(offset: number) {
+  rechargePackages.value = (await apiClient.get<Package[]>(applicationPath() + '/recharge-packages', { params: { offset } })).data
+  rechargePackageOffset.value = offset
+  rechargePackage.value = 0
+  paymentMethod.value = ''
+  orderNumber.value = ''
+  checkoutURL.value = ''
+  await fetchRechargeMethods()
 }
 
 function issueKey() {
@@ -494,24 +636,6 @@ function recharge() {
     })
     checkoutURL.value = data.checkout_url || ''
     orderNumber.value = ''
-  })
-}
-
-function editPackage(item?: Package) {
-  packageID.value = item?.id || 0
-  packageDraft.value = item ? { name: item.name, price: item.price, currency: item.currency, points: item.points, sort_order: item.sort_order, enabled: item.enabled } : makePackage()
-}
-
-function savePackage() {
-  return perform(async () => {
-    const path = api.value + '/recharge-packages'
-    if (packageID.value) {
-      await apiClient.patch(path + '/' + packageID.value, packageDraft.value)
-    } else {
-      await apiClient.post(path, packageDraft.value)
-    }
-    editPackage()
-    await loadItems()
   })
 }
 

@@ -58,6 +58,18 @@
     </template>
     <template v-else-if="tab === 'usage'">
       <form class="grid items-end gap-3 sm:grid-cols-3" @submit.prevent="searchUsage">
+        <label>
+          <span class="input-label">{{ t('openPlatform.usageWallet') }}</span>
+          <select v-model="usageFilter.wallet_type" class="input" @change="usageFilter.merchant_id = ''">
+            <option value="">{{ t('common.all') }}</option>
+            <option value="application">{{ t('openPlatform.shared') }}</option>
+            <option v-if="mode === 'merchant'" value="merchant">{{ t('openPlatform.merchants') }}</option>
+          </select>
+        </label>
+        <label v-if="usageFilter.wallet_type === 'merchant'">
+          <span class="input-label">{{ t('openPlatform.merchantID') }}</span>
+          <input v-model="usageFilter.merchant_id" class="input" inputmode="numeric" pattern="[1-9][0-9]*" required />
+        </label>
         <label><span class="input-label">{{ t('openPlatform.externalUser') }}</span><input v-model="usageFilter.external_user_id" class="input" maxlength="128" /></label>
         <label><span class="input-label">{{ t('openPlatform.model') }}</span><input v-model="usageFilter.model" class="input" /></label>
         <button class="btn btn-secondary" :disabled="busy">{{ t('common.search') }}</button>
@@ -124,7 +136,7 @@ const ledger = ref<Ledger[]>([])
 const usage = ref<Usage[]>([])
 const usageDetail = ref<Usage>()
 const summary = ref<{ requests: number; points: string }>()
-const usageFilter = ref({ external_user_id: '', model: '', from: '', to: '' })
+const usageFilter = ref({ wallet_type: '', merchant_id: '', external_user_id: '', model: '', from: '', to: '' })
 const orders = ref<Order[]>([])
 const deliveries = ref<Delivery[]>([])
 const webhook = ref({ url: '', enabled: false })
@@ -147,6 +159,8 @@ async function get<T>(path: string, params: Record<string, unknown> = {}) {
 }
 function usageParams() {
   return {
+    wallet_type: usageFilter.value.wallet_type,
+    merchant_id: usageFilter.value.wallet_type === 'merchant' ? usageFilter.value.merchant_id : undefined,
     external_user_id: usageFilter.value.external_user_id,
     model: usageFilter.value.model,
     from: usageFilter.value.from ? new Date(usageFilter.value.from).toISOString() : undefined,

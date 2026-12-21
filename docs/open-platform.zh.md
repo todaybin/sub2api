@@ -1,10 +1,54 @@
 # Sub2API 开放平台接入
 
-## 开通应用
+## 注册、开通应用与获取模型
 
-在用户中心的「开放平台」提交应用名称、用途和计费模式。管理员审批后可签发应用密钥。管理员可以直接创建已开通应用，并在应用详情选择启用积分计费的模型分组。
+1. 开发者在 Sub2API 注册并登录。需要 API 接入注册时使用 `POST /api/v1/auth/register`，发送 `email`、`password`，按站点要求补充验证码或邀请参数。登录使用 `POST /api/v1/auth/login`。
+2. 用用户登录凭据调用 `GET /api/v1/user/open-platform/applications` 查看自己的应用，或 `POST` 同一路径申请。提交 `name`、`purpose` 和固定的钱包模式 `shared` 或 `merchant`。管理员审批后开通，也可直接创建应用。
+3. 使用用户登录凭据，通过 `GET/POST /api/v1/user/open-platform/applications/{app_id}/keys` 查询和签发应用密钥。签发提交 `name` 和 `scopes`，例如 `{"name":"商店服务端","scopes":["app:read","recharge","inference","usage:read"]}`。明文只显示一次。通过 `DELETE /api/v1/user/open-platform/applications/{app_id}/keys/{key_id}` 吊销。
+4. 应用密钥带 `app:read` 时可查询 `GET /api/v1/open-platform/inference-group`，返回绑定分组的 `id`、`name` 和 `platform`。尚未配置时 `data` 为 `null`。使用 `inference` 权限调用 `GET /v1/models`。子商户模式按模型请求规则提供已启用的子商户标识。个人 API Key 的 `GET /api/v1/groups/available` 使用用户登录凭据，用于查询个人分组。
+5. 套餐维护、应用审批、分组绑定和退款使用管理员权限。第三方服务端持有应用密钥，浏览器付款使用订单收银台票据。
 
-应用密钥由第三方服务端保存，按用途勾选权限。完整密钥仅签发时显示一次。密钥吊销或应用停用后，新的请求会被拒绝。第三方前端通过自己的服务端调用开放平台。
+<h2 id="payment">充值与支付接入</h2>
+
+应用详情的「支付信息」显示当前在售套餐、可用渠道及调用示例。部署单独的 VitePress 文档站时，可在 Sub2API 前端构建配置中设置 `VITE_DEVELOPER_DOCS_URL` 指向对应的开放平台文档页。第三方服务端调用应用接口时发送 `Authorization: Bearer <应用密钥>`，充值接口要求 `recharge` 权限。
+
+| 步骤 | 方法及路径（前缀 `/api/v1/open-platform`） | 关键字段 |
+| --- | --- | --- |
+| 查后台上架套餐 | `GET /recharge-packages?offset=0` | 套餐 `id`、`price`、`points`，金额单位为人民币元 |
+| 查套餐可用渠道 | `GET /payment-methods?package_id=12` | 使用返回的 `payment_method`，空列表表示当前金额暂无可用渠道 |
+| 创建充值订单 | `POST /recharge-orders` | 提交 `merchant_order_no`、`package_id`、`payment_method`，可选原始 `external_user_id` |
+| 获取本单支付信息 | `POST /public/checkout/resolve` | 提交收银台 URL 中的 `ticket`，无需登录 |
+| 确认实付与到账 | `GET /recharge-orders/{order_id}` | `pay_amount`、`status`、`credited_at`；需要主动查渠道时调用 `POST /recharge-orders/{order_id}/verify` |
+
+```bash
+curl "$BASE_URL/api/v1/open-platform/recharge-packages" \
+  -H "Authorization: Bearer $APP_KEY"
+curl "$BASE_URL/api/v1/open-platform/payment-methods?package_id=12" \
+  -H "Authorization: Bearer $APP_KEY"
+curl -X POST "$BASE_URL/api/v1/open-platform/recharge-orders" \
+  -H "Authorization: Bearer $APP_KEY" -H "Content-Type: application/json" \
+  -d '{"merchant_order_no":"shop-001","package_id":12,"payment_method":"wxpay","external_user_id":"客户-001"}'
+```
+
+示例使用套餐 12 和微信支付，请替换成查询结果。管理员上架的 **10.00 元 / 1,000 积分** 套餐实付 **10.00 元**，无换算和平台充值手续费。订单保存金额和积分快照。请求按同一应用内的 `merchant_order_no` 重试，原参数返回原订单，改参数返回 HTTP 409。订单过期后使用新单号重新下单。
+
+将响应中的 `data.checkout_url` 按本站基地址解析后发给付款人。付款人无需注册或登录 Sub2API。使用自己的扫码页面时，可从本单 `checkout_url` 提取 `ticket` 并查询订单支付信息。
+
+```bash
+curl -X POST "$BASE_URL/api/v1/open-platform/public/checkout/resolve" \
+  -H 'Content-Type: application/json' -d '{"ticket":"<本单收银台票据>"}'
+```
+
+收到 `data.payment.qr_code` 时将其渲染成二维码。有 `payment.pay_url` 时打开支付链接，微信授权等流程使用平台托管收银台。前端只处理本订单的支付展示，应用密钥留在第三方服务端。若第三方页面与收银台不同源，可由第三方服务端请求票据接口，再转交本次支付所需信息。
+
+查单示例。获得 `COMPLETED` 且 `credited_at` 有值时，订单积分已进应用总账户。也可处理 `recharge.credited` 回调。
+
+```bash
+curl "$BASE_URL/api/v1/open-platform/recharge-orders/$ORDER_ID" \
+  -H "Authorization: Bearer $APP_KEY"
+```
+
+状态依次可能为 `PENDING`、`PAID`、`RECHARGING`、`COMPLETED`。取消或超时为 `CANCELLED`、`EXPIRED`。入账失败可由管理员重试。整单退款冻结应用总钱包对应的可用积分，渠道退款确认后扣回。渠道结果未明确期间保持冻结并查询确认。
 
 ## 两种计费方式
 
@@ -47,25 +91,6 @@ curl "$BASE_URL/v1/chat/completions" \
   -d '{"model":"后台分组内模型","messages":[{"role":"user","content":"你好"}]}'
 ```
 
-## 免登录充值
-
-1. 使用 `GET /recharge-packages` 获取在售套餐，使用 `GET /payment-methods` 获取支付方式和币种。
-2. 服务端创建订单，套餐金额和积分由后台配置。
-3. 将响应 `data.checkout_url` 解析为本站完整地址，交给付款人。
-4. 付款人通过带票据的收银台完成支付，无需登录本站。
-5. 渠道确认到账后，积分充入应用总钱包。使用订单查询或 `recharge.credited` 事件确认到账。
-
-```bash
-curl -X POST "$BASE_URL/api/v1/open-platform/recharge-orders" \
-  -H "Authorization: Bearer $APP_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"merchant_order_no":"shop-001","package_id":1,"payment_method":"alipay","external_user_id":"客户-001"}'
-```
-
-订单保留套餐名称、售价、币种、积分及支付渠道快照。可选的调用标识用于第三方对账。收银台票据仅授权读取当前订单和查询支付结果。第三方服务端以 `credited_at` 和服务端订单状态确认到账。
-
-状态依次可能为 `PENDING`、`PAID`、`RECHARGING`、`COMPLETED`。取消或超时为 `CANCELLED`、`EXPIRED`。入账失败可由管理员重试。整单退款冻结应用总钱包对应的可用积分，渠道退款确认后扣回。渠道结果未明确期间保持冻结并查询确认。
-
 ## 第三方管理接口
 
 下表均位于 `/api/v1/open-platform`。
@@ -73,6 +98,7 @@ curl -X POST "$BASE_URL/api/v1/open-platform/recharge-orders" \
 | 方法与路径 | 权限 | 请求或结果 |
 | --- | --- | --- |
 | GET /app | app:read | 当前应用 |
+| GET /inference-group | app:read | 当前应用已绑定的模型分组 |
 | GET /wallet | app:read | balance、reserved、available |
 | GET /wallet/ledger | app:read | 总钱包流水，before |
 | GET /payment-methods | recharge | payment_method、currency |
@@ -180,3 +206,14 @@ WebRTC 实时通话需要在应用模型分组启用 Live。创建请求接受 S
 | 503 | 检查支付签名、计费或供应商服务配置 |
 
 收到超时或连接中断时，充值和划拨复用原业务单号查询或重试。模型推理沿用对应协议的重试语义。异步任务记录任务编号后查询结果。订单到账与用量入账以服务端账单、流水和事件为准。
+
+### 区分总账户与子商户用量
+
+- 总账户模式可按 `GET /usage?wallet_type=application&external_user_id=客户-001` 查询。客户端对查询参数执行 URL 编码。终端用户只传自己的业务标识，无需注册。
+- 子商户模式通过 `GET /users` 取得子商户 ID，通过 `PATCH /users/{merchant_id}` 提交 `{"enabled":false}` 停用或提交 `true` 启用。使用 `GET /users/{merchant_id}/wallet` 查可用积分。
+- 子商户扣费明细用 `GET /usage?wallet_type=merchant&merchant_id=25`，汇总用 `GET /usage/summary` 加相同筛选参数。可叠加 `external_user_id`、`model`、`from`、`to`。停用后历史记录可查。
+- 划拨和收回使用 `POST /users/{merchant_id}/allocate` 或 `/reclaim`，传 `{"merchant_transfer_no":"transfer-001","points":"100"}`。服务端只在当前应用总钱包和当前应用的已绑定直推子商户之间变更余额。可用积分不足时返回 `INSUFFICIENT_POINTS`，整笔失败。
+
+### 消费分销返利
+
+已结算模型消费按实扣资产计算一级直推返利，余额返余额，积分返积分。普通密钥按账号归属，总账户模式按应用归属用户，子商户模式按实际扣费的子商户。充值返利同时沿用。返利解冻后由邀请人在个人分销页面领取。积分返利也可由登录用户调用 `POST /api/v1/user/aff/points/claim` 领取。第三方消费账单仍记录原扣费。积分返利上限在后台「设置 → 分销」单独配置，填 0 表示不限额。

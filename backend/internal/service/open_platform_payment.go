@@ -71,7 +71,7 @@ func openPlatformPackageScan(p *OpenPlatformPackage) []any {
 
 func (s *OpenPlatform) Packages(ctx context.Context, includeDisabled bool, offset int) ([]OpenPlatformPackage, error) {
 	return openPlatformList(ctx, s.db, "SELECT "+openPlatformPackageFields+` FROM open_platform_recharge_packages
-		WHERE enabled OR $1 ORDER BY sort_order,id LIMIT 100 OFFSET $2`, []any{includeDisabled, offset}, func(rows *sql.Rows, p *OpenPlatformPackage) error {
+		WHERE $1 OR (enabled AND currency='CNY') ORDER BY sort_order,id LIMIT 100 OFFSET $2`, []any{includeDisabled, offset}, func(rows *sql.Rows, p *OpenPlatformPackage) error {
 		return rows.Scan(openPlatformPackageScan(p)...)
 	})
 }
@@ -87,7 +87,7 @@ func (s *OpenPlatform) SavePackage(ctx context.Context, id int64, p OpenPlatform
 	currency, currencyErr := payment.NormalizePaymentCurrency(p.Currency)
 	points, pointsErr := openPlatformPositive(p.Points, 8)
 	price, priceErr := openPlatformPositive(p.Price, 2)
-	if p.Name == "" || utf8.RuneCountInString(p.Name) > 100 || currencyErr != nil || !openPlatformCurrency.MatchString(currency) ||
+	if p.Name == "" || utf8.RuneCountInString(p.Name) > 100 || currencyErr != nil || currency != payment.DefaultPaymentCurrency ||
 		pointsErr != nil || priceErr != nil || price.Exponent() < -int32(payment.CurrencyMaxFractionDigits(currency)) ||
 		price.GreaterThanOrEqual(decimal.New(1, 14)) || p.SortOrder < 0 || p.SortOrder > 1000000 {
 		return p, errOpenPlatformInvalid
@@ -97,10 +97,41 @@ func (s *OpenPlatform) SavePackage(ctx context.Context, id int64, p OpenPlatform
 		VALUES($1,$2::numeric,$3,$4::numeric,$5,$6)`
 	if id > 0 {
 		query = `UPDATE open_platform_recharge_packages SET name=$1,price=$2::numeric,currency=$3,points=$4::numeric,
-			sort_order=$5,enabled=$6,updated_at=now() WHERE id=$7`
+			sort_order=$5,enabled=$6,updated_at=now() WHERE id=$7 AND currency='CNY'`
 		args = append(args, id)
 	}
 	err := openPlatformOne(ctx, s.db, query+" RETURNING "+openPlatformPackageFields, args, openPlatformPackageScan(&p)...)
+	return p, err
+}
+
+func (s *OpenPlatform) SavePackagePricing(ctx context.Context, id int64, priceInput, pointsInput string) (OpenPlatformPackage, error) {
+	var p OpenPlatformPackage
+	price, priceErr := openPlatformPositive(priceInput, 2)
+	points, pointsErr := openPlatformPositive(pointsInput, 8)
+	if priceErr != nil || pointsErr != nil || price.GreaterThanOrEqual(decimal.New(1, 14)) {
+		return p, errOpenPlatformInvalid
+	}
+	whole, fraction, fractional := strings.Cut(points.String(), ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if fractional {
+		whole += "." + fraction
+	}
+	args := []any{whole + " 积分", price.String(), points.String()}
+	query := "INSERT INTO open_platform_recharge_packages(name,price,currency,points) VALUES($1,$2::numeric,'CNY',$3::numeric)"
+	if id > 0 {
+		query = "UPDATE open_platform_recharge_packages SET name=$1,price=$2::numeric,points=$3::numeric,updated_at=now() WHERE id=$4 AND currency='CNY'"
+		args = append(args, id)
+	}
+	err := openPlatformOne(ctx, s.db, query+" RETURNING "+openPlatformPackageFields, args, openPlatformPackageScan(&p)...)
+	return p, err
+}
+
+func (s *OpenPlatform) SetPackageEnabled(ctx context.Context, id int64, enabled bool) (OpenPlatformPackage, error) {
+	var p OpenPlatformPackage
+	err := openPlatformOne(ctx, s.db, "UPDATE open_platform_recharge_packages SET enabled=$2,updated_at=now() WHERE id=$1 AND (NOT $2 OR currency='CNY') RETURNING "+openPlatformPackageFields,
+		[]any{id, enabled}, openPlatformPackageScan(&p)...)
 	return p, err
 }
 
@@ -136,14 +167,31 @@ type OpenPlatformPaymentMethod struct {
 	Currency string `json:"currency"`
 }
 
-func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context) ([]OpenPlatformPaymentMethod, error) {
+func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context, packageID int64) ([]OpenPlatformPaymentMethod, error) {
 	cfg, err := s.configService.GetPaymentConfig(ctx)
 	if err != nil {
 		return nil, err
 	}
 	methods := make([]OpenPlatformPaymentMethod, 0)
-	if !cfg.Enabled {
+	if !cfg.Enabled || !s.paymentResume().isSigningConfigured() || len(s.configService.encryptionKey) != payment.AES256KeySize {
 		return methods, nil
+	}
+	var amount float64
+	if packageID > 0 {
+		pkg, err := s.OpenPlatform().Package(ctx, packageID)
+		if err != nil {
+			return nil, err
+		}
+		if !pkg.Enabled || pkg.Currency != payment.DefaultPaymentCurrency {
+			return nil, errOpenPlatformNotFound
+		}
+		amount, err = strconv.ParseFloat(pkg.Price, 64)
+		if err != nil {
+			return nil, err
+		}
+		if (cfg.MinAmount > 0 && amount < cfg.MinAmount) || (cfg.MaxAmount > 0 && amount > cfg.MaxAmount) {
+			return methods, nil
+		}
 	}
 	limits, err := s.configService.GetAvailableMethodLimits(ctx)
 	if err != nil {
@@ -151,9 +199,19 @@ func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context) ([]Open
 	}
 	for _, method := range cfg.EnabledTypes {
 		info, ok := limits.Methods[method]
-		if ok {
-			methods = append(methods, OpenPlatformPaymentMethod{Method: method, Currency: info.Currency})
+		if !ok || info.Currency != payment.DefaultPaymentCurrency {
+			continue
 		}
+		if amount > 0 {
+			if (info.SingleMin > 0 && amount < info.SingleMin) || (info.SingleMax > 0 && amount > info.SingleMax) {
+				continue
+			}
+			selection, err := s.loadBalancer.SelectInstance(payment.WithStrictAmountSelection(ctx), "", method, payment.StrategyLeastAmount, amount)
+			if err != nil || selection == nil || paymentProviderConfigCurrency(selection.ProviderKey, selection.Config) != info.Currency {
+				continue
+			}
+		}
+		methods = append(methods, OpenPlatformPaymentMethod{Method: method, Currency: info.Currency})
 	}
 	return methods, nil
 }
@@ -182,7 +240,7 @@ func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app Ope
 	if err != nil {
 		return order, err
 	}
-	if !pkg.Enabled {
+	if !pkg.Enabled || pkg.Currency != payment.DefaultPaymentCurrency {
 		return order, errOpenPlatformNotFound
 	}
 	if !s.paymentResume().isSigningConfigured() || len(s.configService.encryptionKey) != payment.AES256KeySize {

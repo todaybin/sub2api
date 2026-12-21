@@ -30,6 +30,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -143,6 +144,17 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 	usage, err := hub.Usage(ctx, app.ID, 0, 0, external, "", nil, nil)
 	require.NoError(t, err)
 	require.Len(t, usage, 1)
+	merchantWallet, err := hub.Wallet(ctx, app.ID, merchant.ID)
+	require.NoError(t, err)
+	filtered, err := hub.Usage(ctx, app.ID, 0, 0, external, "", nil, nil, merchantWallet.ID)
+	require.NoError(t, err)
+	require.Equal(t, usage, filtered)
+	totalUsage, err := hub.UsageSummary(ctx, app.ID, external, "", nil, nil, wallet.ID)
+	require.NoError(t, err)
+	require.Zero(t, totalUsage.Requests)
+	subUsage, err := hub.UsageSummary(ctx, app.ID, external, "", nil, nil, merchantWallet.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, subUsage.Requests)
 	require.Equal(t, external, *usage[0].ExternalUserID)
 	require.Equal(t, "5.00000000", usage[0].Points)
 	events, err := hub.Events(ctx, app.ID, 0)
@@ -525,6 +537,185 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, service.OrderStatusRefunded, stored.Status)
 	})
+	t.Run("套餐标价和人民币上架", func(t *testing.T) {
+		pkg, err := hub.SavePackagePricing(ctx, 0, "10.00", "1000")
+		require.NoError(t, err)
+		require.Equal(t, "CNY", pkg.Currency)
+		require.Equal(t, "1,000 积分", pkg.Name)
+		require.False(t, pkg.Enabled)
+		_, err = hub.SetPackageEnabled(ctx, pkg.ID, true)
+		require.NoError(t, err)
+		edited, err := hub.SavePackagePricing(ctx, pkg.ID, "11.25", "1200")
+		require.NoError(t, err)
+		require.True(t, edited.Enabled)
+		require.Equal(t, "11.25", edited.Price)
+		_, err = hub.SavePackagePricing(ctx, pkg.ID, "1.001", "100")
+		require.Error(t, err)
+		_, err = hub.SavePackage(ctx, 0, service.OpenPlatformPackage{Name: "非法新套餐", Price: "1.25", Points: "10", Currency: "USD", Enabled: true})
+		require.Error(t, err)
+		var legacyID int64
+		err = db.QueryRowContext(ctx, "INSERT INTO open_platform_recharge_packages(name,price,currency,points,enabled) VALUES('旧套餐',1.25,'USD',10,true) RETURNING id").Scan(&legacyID)
+		require.NoError(t, err)
+		legacy, err := hub.Package(ctx, legacyID)
+		require.NoError(t, err)
+		_, err = hub.SetPackageEnabled(ctx, legacy.ID, true)
+		require.Error(t, err)
+		list, err := hub.Packages(ctx, false, 0)
+		require.NoError(t, err)
+		require.Contains(t, list, edited)
+		require.NotContains(t, list, legacy)
+	})
+
+	t.Run("第三方实付等于套餐标价并取得二维码", func(t *testing.T) {
+		var calls atomic.Int32
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/mapi.php":
+				assert.NoError(t, r.ParseForm())
+				assert.Equal(t, "10.00", r.Form.Get("money"))
+				calls.Add(1)
+				_, _ = fmt.Fprint(w, `{"code":1,"trade_no":"upstream-order","qrcode":"https://example.com/qr"}`)
+			case "/api.php":
+				_, _ = fmt.Fprintf(w, `{"code":1,"status":"1","money":"10.00","trade_no":"upstream-order","out_trade_no":%q}`, r.URL.Query().Get("out_trade_no"))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer upstream.Close()
+		key := []byte("0123456789abcdef0123456789abcdef")
+		settings := repository.NewSettingRepository(client)
+		require.NoError(t, settings.SetMultiple(ctx, map[string]string{
+			service.SettingPaymentEnabled: "true", service.SettingEnabledPaymentTypes: "alipay",
+			service.SettingRechargeFeeRate: "6", service.SettingSubscriptionUSDToCNYRate: "7",
+			service.SettingPaymentVisibleMethodAlipayEnabled: "true",
+			service.SettingPaymentVisibleMethodAlipaySource:  service.VisibleMethodSourceEasyPayAlipay,
+		}))
+		cfg := service.NewPaymentConfigService(client, settings, key)
+		configJSON, err := json.Marshal(map[string]string{"pid": "merchant-1", "pkey": "test-only", "apiBase": upstream.URL,
+			"notifyUrl": "https://example.com/notify", "returnUrl": "https://example.com/return", "currency": "CNY"})
+		require.NoError(t, err)
+		encoded, err := payment.Encrypt(string(configJSON), key)
+		require.NoError(t, err)
+		inst, err := client.PaymentProviderInstance.Create().SetProviderKey(payment.TypeEasyPay).SetName("模拟支付").
+			SetConfig(encoded).SetSupportedTypes("alipay").SetPaymentMode("qrcode").SetEnabled(true).
+			SetLimits(`{"alipay":{"singleMin":5,"singleMax":15}}`).Save(ctx)
+		require.NoError(t, err)
+		pay := service.NewPaymentService(client, payment.NewRegistry(), payment.NewDefaultLoadBalancer(client, key), nil, nil, cfg, repository.NewUserRepository(client, db), nil, nil)
+		pkg, err := hub.SavePackagePricing(ctx, 0, "10.00", "1000")
+		require.NoError(t, err)
+		_, err = hub.SetPackageEnabled(ctx, pkg.ID, true)
+		require.NoError(t, err)
+		methods, err := pay.OpenPlatformPaymentMethods(ctx, pkg.ID)
+		require.NoError(t, err)
+		require.Equal(t, []service.OpenPlatformPaymentMethod{{Method: "alipay", Currency: "CNY"}}, methods)
+		input := service.OpenPlatformRechargeInput{Number: "mock-cny-recharge", PackageID: pkg.ID, Method: "alipay", ExternalUserID: "客户-001"}
+		request := service.CreateOrderRequest{ClientIP: "127.0.0.1", SrcHost: "example.com", SrcURL: "https://example.com"}
+		order, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request)
+		require.NoError(t, err)
+		require.Equal(t, "10.00", decimal.RequireFromString(order.PayAmount).StringFixed(2))
+		checkout, err := url.Parse(order.CheckoutURL)
+		require.NoError(t, err)
+		display, err := pay.ResolveOpenPlatformCheckout(ctx, checkout.Query().Get("ticket"), false, false, "")
+		require.NoError(t, err)
+		require.Contains(t, string(display.Payment), "https://example.com/qr")
+		require.Equal(t, "10.00", decimal.RequireFromString(display.PayAmount).StringFixed(2))
+		_, err = hub.SavePackagePricing(ctx, pkg.ID, "20.00", "200")
+		require.NoError(t, err)
+		methods, err = pay.OpenPlatformPaymentMethods(ctx, pkg.ID)
+		require.NoError(t, err)
+		require.Empty(t, methods)
+		replayed, err := pay.CreateOpenPlatformRecharge(ctx, app, input, request)
+		require.NoError(t, err)
+		require.Equal(t, order.ID, replayed.ID)
+		require.Equal(t, order.Points, replayed.Points)
+		require.EqualValues(t, 1, calls.Load())
+		before, err := hub.Wallet(ctx, app.ID, 0)
+		require.NoError(t, err)
+		for range 2 {
+			credited, err := pay.VerifyOpenPlatformRecharge(ctx, app.ID, order.ID)
+			require.NoError(t, err)
+			require.NotNil(t, credited.CreditedAt)
+		}
+		after, err := hub.Wallet(ctx, app.ID, 0)
+		require.NoError(t, err)
+		require.Equal(t, "1000", decimal.RequireFromString(after.Balance).Sub(decimal.RequireFromString(before.Balance)).String())
+		_, err = client.PaymentProviderInstance.UpdateOneID(inst.ID).SetEnabled(false).Save(ctx)
+		require.NoError(t, err)
+		methods, err = pay.OpenPlatformPaymentMethods(ctx, 0)
+		require.NoError(t, err)
+		require.Empty(t, methods)
+	})
+
+	t.Run("同资产消费返利冻结限额与并发领取", func(t *testing.T) {
+		_, err := db.ExecContext(ctx, `INSERT INTO user_affiliates(user_id,inviter_id,aff_code) VALUES
+			($1,NULL,'rebate-outer'),($2,$1,'rebate-owner')`, outsider.ID, owner.ID)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at)
+			VALUES ('affiliate_enabled','true',now()),('affiliate_rebate_rate','20',now()),
+			('affiliate_rebate_freeze_hours','1',now()),('affiliate_points_per_invitee_cap','25',now())
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, "UPDATE users SET balance=10 WHERE id=$1", child.ID)
+		require.NoError(t, err)
+		billing := repository.NewUsageBillingRepository(client, db)
+		cmd := &service.UsageBillingCommand{RequestID: "rebate-overdraft", APIKeyID: 9900, UserID: child.ID, BalanceCost: 12}
+		first, err := billing.Apply(ctx, cmd)
+		require.NoError(t, err)
+		require.True(t, first.BalanceOverdrafted)
+		replay, err := billing.Apply(ctx, cmd)
+		require.NoError(t, err)
+		require.False(t, replay.Applied)
+		_, err = db.ExecContext(ctx, `INSERT INTO points_ledger(user_id,operation_id,kind,amount,balance_after,request_id,api_key_id)
+			VALUES ($1,'rebate-personal','usage',-100,0,'rebate-personal',9900),($1,'rebate-capped','usage',-100,0,'rebate-capped',9900)`, child.ID)
+		require.NoError(t, err)
+		subWallet, err := hub.Wallet(ctx, app.ID, merchant.ID)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `INSERT INTO open_platform_ledger(app_id,wallet_id,kind,amount,balance_after,reference_id)
+			VALUES ($1,$2,'usage',-100,0,'rebate-submerchant'),($1,$3,'usage',-100,0,'rebate-shared')`, app.ID, subWallet.ID, wallet.ID)
+		require.NoError(t, err)
+		pay := service.NewPaymentService(client, nil, nil, nil, nil, nil, nil, nil, nil)
+		require.NoError(t, pay.ProcessAffiliateUsageRebates(ctx))
+		require.NoError(t, pay.ProcessAffiliateUsageRebates(ctx))
+		repo := repository.NewAffiliateRepository(client, db)
+		affiliate := service.NewAffiliateService(repo, nil, nil, nil)
+		detail, err := affiliate.GetAffiliateDetail(ctx, owner.ID)
+		require.NoError(t, err)
+		require.InDelta(t, 2, detail.AffFrozenQuota, 0.000001)
+		require.Equal(t, "25.00000000", detail.Points.Frozen)
+		outer, err := affiliate.GetAffiliateDetail(ctx, outsider.ID)
+		require.NoError(t, err)
+		require.Equal(t, "20.00000000", outer.Points.Frozen)
+		_, err = affiliate.ClaimAffiliatePoints(ctx, owner.ID)
+		require.ErrorIs(t, err, service.ErrAffiliateQuotaEmpty)
+		_, err = db.ExecContext(ctx, "UPDATE affiliate_usage_rebates SET available_at=now()-interval '1 second' WHERE asset='points'")
+		require.NoError(t, err)
+		var claimed atomic.Int32
+		var workers sync.WaitGroup
+		for range 2 {
+			workers.Go(func() {
+				amount, err := affiliate.ClaimAffiliatePoints(ctx, owner.ID)
+				if err == nil {
+					assert.Equal(t, "25.00000000", amount)
+					claimed.Add(1)
+				} else {
+					assert.ErrorIs(t, err, service.ErrAffiliateQuotaEmpty)
+				}
+			})
+		}
+		workers.Wait()
+		require.EqualValues(t, 1, claimed.Load())
+		var personalPoints string
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT points_balance::text FROM users WHERE id=$1", owner.ID).Scan(&personalPoints))
+		require.Equal(t, "25.00000000", personalPoints)
+		records, total, err := affiliate.AdminListRebateRecords(ctx, service.AffiliateRecordFilter{Search: "rebate-overdraft"})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, total)
+		require.Equal(t, "balance", records[0].Asset)
+		require.Equal(t, "usage", records[0].Source)
+		require.Equal(t, "rebate-overdraft", records[0].UsageRequestID)
+
+	})
+
 	t.Run("审核及密钥撤销", func(t *testing.T) {
 		pending, err := hub.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner.ID, Name: "待审应用", Mode: "shared"}, false)
 		require.NoError(t, err)

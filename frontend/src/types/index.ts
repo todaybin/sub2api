@@ -158,6 +158,8 @@ export interface AffiliateInvitee {
 }
 
 export interface UserAffiliateDetail {
+  balance_claimed?: string
+  points?: { available: string; frozen: string; claimed: string }
   user_id: number
   aff_code: string
   inviter_id?: number | null

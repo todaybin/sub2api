@@ -765,7 +765,7 @@
     },
     "/api/v1/open-platform/payment-methods": {
       "get": {
-        "summary": "支付方式和币种",
+        "summary": "支持开放平台收银台的人民币支付方式",
         "operationId": "get__api_v1_open_platform_payment_methods",
         "tags": [
           "第三方管理"
@@ -817,7 +817,19 @@
             }
           }
         },
-        "x-required-scope": "recharge"
+        "x-required-scope": "recharge",
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "按已上架套餐金额筛选支付方式"
+          }
+        ]
       }
     },
     "/api/v1/open-platform/recharge-packages": {
@@ -884,7 +896,8 @@
             }
           }
         ],
-        "x-required-scope": "recharge"
+        "x-required-scope": "recharge",
+        "description": "读取管理员已上架的人民币充值套装包。"
       }
     },
     "/api/v1/open-platform/recharge-orders": {
@@ -1268,6 +1281,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -1359,6 +1395,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -1425,6 +1484,29 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -2542,7 +2624,7 @@
     },
     "/api/v1/user/open-platform/applications/{app_id}/payment-methods": {
       "get": {
-        "summary": "支付方式和币种",
+        "summary": "支持开放平台收银台的人民币支付方式",
         "operationId": "get__api_v1_user_open_platform_applications__app_id__payment_methods",
         "tags": [
           "用户中心"
@@ -2604,6 +2686,16 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "package_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "按已上架套餐金额筛选支付方式"
           }
         ],
         "x-required-scope": "recharge"
@@ -2683,7 +2775,8 @@
             }
           }
         ],
-        "x-required-scope": "recharge"
+        "x-required-scope": "recharge",
+        "description": "读取管理员已上架的人民币充值套装包。"
       }
     },
     "/api/v1/user/open-platform/applications/{app_id}/recharge-orders": {
@@ -3119,6 +3212,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -3220,6 +3336,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -3296,6 +3435,29 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -4757,7 +4919,7 @@
     },
     "/api/v1/admin/open-platform/applications/{app_id}/payment-methods": {
       "get": {
-        "summary": "支付方式和币种",
+        "summary": "支持开放平台收银台的人民币支付方式",
         "operationId": "get__api_v1_admin_open_platform_applications__app_id__payment_methods",
         "tags": [
           "管理员"
@@ -4819,6 +4981,16 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "package_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "按已上架套餐金额筛选支付方式"
           }
         ],
         "x-required-scope": "recharge"
@@ -4898,7 +5070,8 @@
             }
           }
         ],
-        "x-required-scope": "recharge"
+        "x-required-scope": "recharge",
+        "description": "读取管理员已上架的人民币充值套装包。"
       }
     },
     "/api/v1/admin/open-platform/applications/{app_id}/recharge-orders": {
@@ -5334,6 +5507,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -5435,6 +5631,29 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -5511,6 +5730,29 @@
               "format": "int64",
               "minimum": 1
             }
+          },
+          {
+            "name": "wallet_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "merchant"
+              ]
+            },
+            "description": "按实际扣费钱包筛选"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "wallet_type=merchant 时必填，当前应用的子商户 ID"
           }
         ],
         "x-required-scope": "usage:read"
@@ -6726,11 +6968,37 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PackageInput"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "price",
+                      "points"
+                    ],
+                    "properties": {
+                      "price": {
+                        "type": "string",
+                        "examples": [
+                          "10.00"
+                        ]
+                      },
+                      "points": {
+                        "type": "string",
+                        "examples": [
+                          "1000"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "$ref": "#/components/schemas/PackageInput"
+                  }
+                ]
               }
             }
           }
-        }
+        },
+        "description": "可只提交金额和积分。新建默认下架。"
       }
     },
     "/api/v1/admin/open-platform/recharge-packages/{package_id}": {
@@ -6864,11 +7132,37 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PackageInput"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "price",
+                      "points"
+                    ],
+                    "properties": {
+                      "price": {
+                        "type": "string",
+                        "examples": [
+                          "10.00"
+                        ]
+                      },
+                      "points": {
+                        "type": "string",
+                        "examples": [
+                          "1000"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "$ref": "#/components/schemas/PackageInput"
+                  }
+                ]
               }
             }
           }
-        }
+        },
+        "description": "可只提交金额和积分。新建默认下架。"
       }
     },
     "/api/v1/admin/open-platform/recharge-orders": {
@@ -13341,6 +13635,168 @@
           }
         ],
         "x-required-scope": "inference"
+      }
+    },
+    "/api/v1/open-platform/inference-group": {
+      "get": {
+        "summary": "获取当前应用已绑定的模型分组",
+        "operationId": "get__api_v1_open_platform_inference_group",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "name",
+                            "platform"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "platform": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read",
+        "description": "需要 app:read。未绑定时 data 为 null。"
+      }
+    },
+    "/api/v1/admin/open-platform/recharge-packages/{package_id}/status": {
+      "patch": {
+        "summary": "上架或下架套餐",
+        "operationId": "patch__api_v1_admin_open_platform_recharge_packages_package_id_status",
+        "tags": [
+          "管理员"
+        ],
+        "security": [
+          {
+            "adminJWT": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Package"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "仅人民币套餐可上架。"
       }
     }
   },

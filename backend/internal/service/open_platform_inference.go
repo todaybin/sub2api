@@ -3,12 +3,12 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
- "crypto/rand"
- "encoding/hex"
- "fmt"
- dbent "github.com/Wei-Shaw/sub2api/ent"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
 	"math"
@@ -39,36 +39,59 @@ func OpenPlatformBillingFromContext(ctx context.Context) (OpenPlatformBillingSco
 }
 
 type OpenPlatformInferenceGroup struct {
- ID int64 `json:"id"`
- Name string `json:"name"`
- Platform string `json:"platform"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
 }
 
 const openPlatformGroupAccess = `g.status='active' AND g.deleted_at IS NULL AND g.allow_points_billing
  AND g.subscription_type<>'subscription' AND (NOT g.is_exclusive AND NOT u.restrict_public_groups
  OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=u.id))`
 
-func (s *OpenPlatform) InferenceGroups(ctx context.Context, appID int64) ([]OpenPlatformInferenceGroup,error) {
- return openPlatformList(ctx,s.db,"SELECT g.id,g.name,g.platform FROM groups g JOIN open_platform_applications p ON p.id=$1 JOIN users u ON u.id=p.owner_id WHERE "+openPlatformGroupAccess+" ORDER BY g.id LIMIT 500",[]any{appID},func(rows *sql.Rows,g *OpenPlatformInferenceGroup) error { return rows.Scan(&g.ID,&g.Name,&g.Platform) })
+func (s *OpenPlatform) InferenceGroups(ctx context.Context, appID int64) ([]OpenPlatformInferenceGroup, error) {
+	return openPlatformList(ctx, s.db, "SELECT g.id,g.name,g.platform FROM groups g JOIN open_platform_applications p ON p.id=$1 JOIN users u ON u.id=p.owner_id WHERE "+openPlatformGroupAccess+" ORDER BY g.id LIMIT 500", []any{appID}, func(rows *sql.Rows, g *OpenPlatformInferenceGroup) error {
+		return rows.Scan(&g.ID, &g.Name, &g.Platform)
+	})
+}
+
+func (s *OpenPlatform) BoundInferenceGroup(ctx context.Context, app OpenPlatformApplication) (*OpenPlatformInferenceGroup, error) {
+	if app.InferenceGroupID == nil {
+		return nil, nil
+	}
+	var group OpenPlatformInferenceGroup
+	err := openPlatformOne(ctx, s.db, "SELECT id,name,platform FROM groups WHERE id=$1 AND deleted_at IS NULL", []any{*app.InferenceGroupID}, &group.ID, &group.Name, &group.Platform)
+	if err == errOpenPlatformNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &group, nil
 }
 
 func (s *OpenPlatform) SetInferenceGroup(ctx context.Context, appID, groupID int64) error {
- return s.transact(ctx,func(db *dbent.Client) error {
-  var ownerID int64
-  var keyID *int64
-  err:=openPlatformOne(ctx,db,"SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND "+openPlatformGroupAccess+" FOR UPDATE OF p",[]any{appID,groupID},&ownerID,&keyID)
-  if err!=nil { return err }
-  if keyID==nil {
-   var random [32]byte
-   if _,err=rand.Read(random[:]);err!=nil { return err }
-   key,err:=db.APIKey.Create().SetUserID(ownerID).SetGroupID(groupID).SetName(fmt.Sprintf("应用 %d",appID)).SetKey("opa_"+hex.EncodeToString(random[:])).Save(ctx)
-   if err!=nil { return err }
-   _,err=db.ExecContext(ctx,"UPDATE open_platform_applications SET inference_key_id=$2 WHERE id=$1",appID,key.ID)
-   return err
-  }
-  _,err=db.APIKey.UpdateOneID(*keyID).SetGroupID(groupID).SetRoutingMode("single").SetStatus("active").Save(ctx)
-  return err
- })
+	return s.transact(ctx, func(db *dbent.Client) error {
+		var ownerID int64
+		var keyID *int64
+		err := openPlatformOne(ctx, db, "SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND "+openPlatformGroupAccess+" FOR UPDATE OF p", []any{appID, groupID}, &ownerID, &keyID)
+		if err != nil {
+			return err
+		}
+		if keyID == nil {
+			var random [32]byte
+			if _, err = rand.Read(random[:]); err != nil {
+				return err
+			}
+			key, err := db.APIKey.Create().SetUserID(ownerID).SetGroupID(groupID).SetName(fmt.Sprintf("应用 %d", appID)).SetKey("opa_" + hex.EncodeToString(random[:])).Save(ctx)
+			if err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, "UPDATE open_platform_applications SET inference_key_id=$2 WHERE id=$1", appID, key.ID)
+			return err
+		}
+		_, err = db.APIKey.UpdateOneID(*keyID).SetGroupID(groupID).SetRoutingMode("single").SetStatus("active").Save(ctx)
+		return err
+	})
 }
 
 func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external string) (int64, OpenPlatformBillingScope, error) {
@@ -105,17 +128,17 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 }
 
 type OpenPlatformUsage struct {
-	ID             int64     `json:"usage_id"`
-	ExternalUserID *string   `json:"external_user_id"`
-	RequestID      string    `json:"request_id"`
-	Model          string    `json:"model"`
-	InputTokens    int       `json:"input_tokens"`
-	OutputTokens   int       `json:"output_tokens"`
-	Points         string    `json:"points"`
-	MediaType      string    `json:"media_type"`
-	ImageCount     int       `json:"image_count"`
+	ID             int64           `json:"usage_id"`
+	ExternalUserID *string         `json:"external_user_id"`
+	RequestID      string          `json:"request_id"`
+	Model          string          `json:"model"`
+	InputTokens    int             `json:"input_tokens"`
+	OutputTokens   int             `json:"output_tokens"`
+	Points         string          `json:"points"`
+	MediaType      string          `json:"media_type"`
+	ImageCount     int             `json:"image_count"`
 	Metadata       json.RawMessage `json:"metadata"`
-	CreatedAt      time.Time `json:"settled_at"`
+	CreatedAt      time.Time       `json:"settled_at"`
 }
 
 func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *UsageBillingCommand, appID, walletID int64, external string, hold, points float64) error {
@@ -143,7 +166,7 @@ func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *Usage
 	row := OpenPlatformUsage{MediaType: cmd.MediaType, ImageCount: cmd.ImageCount, Metadata: metadata, RequestID: cmd.RequestID, Model: cmd.Model, InputTokens: cmd.InputTokens, OutputTokens: cmd.OutputTokens, Points: amount.StringFixed(8)}
 	err = openPlatformOne(ctx, db, `INSERT INTO open_platform_usage(app_id,wallet_id,external_user_id,request_id,model,input_tokens,output_tokens,points,media_type,image_count,metadata)
 		VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8::numeric,$9,$10,$11::jsonb) RETURNING id,external_user_id,created_at`,
-		[]any{appID, walletID, external, cmd.RequestID, cmd.Model, cmd.InputTokens, cmd.OutputTokens, amount.String(),cmd.MediaType,cmd.ImageCount,string(metadata)}, &row.ID, &row.ExternalUserID, &row.CreatedAt)
+		[]any{appID, walletID, external, cmd.RequestID, cmd.Model, cmd.InputTokens, cmd.OutputTokens, amount.String(), cmd.MediaType, cmd.ImageCount, string(metadata)}, &row.ID, &row.ExternalUserID, &row.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -154,9 +177,11 @@ func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *Usage
 func openPlatformUsageMetadata(ctx context.Context, db openPlatformSQL, cmd *UsageBillingCommand) (json.RawMessage, error) {
 	fields := map[string]any{
 		"cache_creation_tokens": cmd.CacheCreationTokens,
-		"cache_read_tokens": cmd.CacheReadTokens,
+		"cache_read_tokens":     cmd.CacheReadTokens,
 	}
-	for name,value:=range cmd.MediaMetadata {fields[name]=value}
+	for name, value := range cmd.MediaMetadata {
+		fields[name] = value
+	}
 	if cmd.MediaType == "audio" {
 		var session, unit string
 		var quantity, prior float64
@@ -165,7 +190,7 @@ func openPlatformUsageMetadata(ctx context.Context, db openPlatformSQL, cmd *Usa
 		 COALESCE((SELECT sum(p.quantity) FROM speech_meter_segments p WHERE p.session_id=m.session_id AND p.id<m.id AND p.state='settled'),0)
 		 FROM speech_meter_segments m JOIN speech_sessions s ON s.id=m.session_id
 		 WHERE m.id=$1 AND m.reservation_id=$2`,
-		 []any{cmd.RequestID,cmd.PointsReservationID}, &session,&unit,&quantity,&raw,&prior)
+			[]any{cmd.RequestID, cmd.PointsReservationID}, &session, &unit, &quantity, &raw, &prior)
 		if err != nil && err != errOpenPlatformNotFound {
 			return nil, err
 		}
@@ -175,24 +200,28 @@ func openPlatformUsageMetadata(ctx context.Context, db openPlatformSQL, cmd *Usa
 				return nil, err
 			}
 			fields["session_id"], fields["quantity"], fields["unit"] = session, quantity, unit
-			fields["feature"], fields["mode"], fields["provider"] = model.Kind,model.EffectiveMode(),model.Provider
+			fields["feature"], fields["mode"], fields["provider"] = model.Kind, model.EffectiveMode(), model.Provider
 			fields["price_version"] = model.Version
 			if model.DurationPricing() {
 				fields["actual_seconds"] = quantity
-				fields["billable_seconds"] = QuantizeUsageBillingAmount(model.BillableSeconds(prior+quantity)-model.BillableSeconds(prior))
-				fields["points_per_minute"], fields["minimum_billable_seconds"] = model.PointsPerMinute,model.MinimumSeconds()
+				fields["billable_seconds"] = QuantizeUsageBillingAmount(model.BillableSeconds(prior+quantity) - model.BillableSeconds(prior))
+				fields["points_per_minute"], fields["minimum_billable_seconds"] = model.PointsPerMinute, model.MinimumSeconds()
 			}
 		}
 	}
 	return json.Marshal(fields)
 }
 
-func (s *OpenPlatform) Usage(ctx context.Context, appID, id, before int64, external, model string, from, to *time.Time) ([]OpenPlatformUsage, error) {
+func (s *OpenPlatform) Usage(ctx context.Context, appID, id, before int64, external, model string, from, to *time.Time, wallets ...int64) ([]OpenPlatformUsage, error) {
+	var wallet int64
+	if len(wallets) > 0 {
+		wallet = wallets[0]
+	}
 	return openPlatformList(ctx, s.db, `SELECT id,external_user_id,request_id,model,input_tokens,output_tokens,points::text,created_at,media_type,image_count,metadata
 		FROM open_platform_usage WHERE app_id=$1 AND ($2=0 OR id=$2) AND ($3=0 OR id<$3)
 		AND ($4='' OR external_user_id=$4) AND ($5='' OR model=$5)
 		AND ($6::timestamptz IS NULL OR created_at >= $6) AND ($7::timestamptz IS NULL OR created_at < $7)
-		ORDER BY id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
+		AND ($8=0 OR wallet_id=$8) ORDER BY id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to, wallet}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
 		return rows.Scan(&u.ID, &u.ExternalUserID, &u.RequestID, &u.Model, &u.InputTokens, &u.OutputTokens, &u.Points, &u.CreatedAt, &u.MediaType, &u.ImageCount, &u.Metadata)
 	})
 }
@@ -204,12 +233,16 @@ type OpenPlatformUsageSummary struct {
 	Points       string `json:"points"`
 }
 
-func (s *OpenPlatform) UsageSummary(ctx context.Context, appID int64, external, model string, from, to *time.Time) (OpenPlatformUsageSummary, error) {
+func (s *OpenPlatform) UsageSummary(ctx context.Context, appID int64, external, model string, from, to *time.Time, wallets ...int64) (OpenPlatformUsageSummary, error) {
 	var summary OpenPlatformUsageSummary
+	var wallet int64
+	if len(wallets) > 0 {
+		wallet = wallets[0]
+	}
 	err := openPlatformOne(ctx, s.db, `SELECT count(*),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),COALESCE(sum(points),0)::text
 		FROM open_platform_usage WHERE app_id=$1 AND ($2='' OR external_user_id=$2) AND ($3='' OR model=$3)
-		AND ($4::timestamptz IS NULL OR created_at >= $4) AND ($5::timestamptz IS NULL OR created_at < $5)`,
-		[]any{appID, external, model, from, to}, &summary.Requests, &summary.InputTokens, &summary.OutputTokens, &summary.Points)
+		AND ($4::timestamptz IS NULL OR created_at >= $4) AND ($5::timestamptz IS NULL OR created_at < $5) AND ($6=0 OR wallet_id=$6)`,
+		[]any{appID, external, model, from, to, wallet}, &summary.Requests, &summary.InputTokens, &summary.OutputTokens, &summary.Points)
 	return summary, err
 }
 

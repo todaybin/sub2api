@@ -181,6 +181,10 @@ export async function getAffiliateDetail(): Promise<UserAffiliateDetail> {
   return data
 }
 
+export async function claimAffiliatePoints(): Promise<{ points: string }> {
+  return (await apiClient.post<{ points: string }>('/user/aff/points/claim')).data
+}
+
 export async function transferAffiliateQuota(): Promise<AffiliateTransferResponse> {
   const { data } = await apiClient.post<AffiliateTransferResponse>('/user/aff/transfer')
   return data
@@ -209,6 +213,7 @@ export const userAPI = {
   startOAuthBinding,
   getAffiliateDetail,
   transferAffiliateQuota,
+  claimAffiliatePoints,
   getMyPlatformQuotas,
 }
 

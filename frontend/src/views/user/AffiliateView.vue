@@ -99,9 +99,27 @@
               <span>{{ transferring ? t('affiliate.transfer.transferring') : t('affiliate.transfer.button') }}</span>
             </button>
           </div>
+          <p v-if="detail.balance_claimed !== undefined" class="mt-3 text-sm text-gray-500 dark:text-dark-400">
+            {{ t('openPlatform.balanceRebateClaimed') }} {{ detail.balance_claimed }}
+          </p>
           <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
             {{ t('affiliate.transfer.empty') }}
           </p>
+        </div>
+
+        <div v-if="detail.points" class="card p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('openPlatform.rebatePoints') }}</h3>
+            <button type="button" class="btn btn-primary" :disabled="claimingPoints || Number(detail.points.available) <= 0" @click="claimPoints">
+              {{ t('openPlatform.claimPoints') }}
+            </button>
+          </div>
+          <dl class="mt-3 flex flex-wrap gap-5 text-sm">
+            <div v-for="key in pointStates" :key="key">
+              <dt>{{ t('openPlatform.rebatePointState.' + key) }}</dt>
+              <dd class="font-semibold">{{ detail.points[key] }}</dd>
+            </div>
+          </dl>
         </div>
 
         <div class="card p-6">
@@ -202,6 +220,24 @@ async function copyCode(): Promise<void> {
 async function copyInviteLink(): Promise<void> {
   if (!inviteLink.value) return
   await copyToClipboard(inviteLink.value, t('affiliate.linkCopied'))
+}
+
+const pointStates = ['available', 'frozen', 'claimed'] as const
+const claimingPoints = ref(false)
+
+async function claimPoints() {
+  if (claimingPoints.value) return
+  claimingPoints.value = true
+  try {
+    await userAPI.claimAffiliatePoints()
+    appStore.showSuccess(t('openPlatform.pointsClaimed'))
+    detail.value = await userAPI.getAffiliateDetail()
+  } catch (cause) {
+    const message = (cause as { message?: string } | null)?.message
+    appStore.showError(message || t('openPlatform.failed'))
+  } finally {
+    claimingPoints.value = false
+  }
 }
 
 async function transferQuota(): Promise<void> {

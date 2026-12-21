@@ -86,6 +86,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 	backoffice.POST("/recharge-packages", hub.packages(true))
 	backoffice.GET("/recharge-packages/:package_id", hub.packages(true))
 	backoffice.PATCH("/recharge-packages/:package_id", hub.packages(true))
+	backoffice.PATCH("/recharge-packages/:package_id/status", hub.packageStatus)
 	backoffice.GET("/recharge-orders", hub.adminOrders)
 	backoffice.POST("/recharge-orders/:order_id/verify", hub.adminOrders)
 	backoffice.POST("/recharge-orders/:order_id/retry", hub.adminOrders)
@@ -98,6 +99,10 @@ type openPlatformAccess func(string, openPlatformAction) gin.HandlerFunc
 
 func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access openPlatformAccess) {
 	group.GET("/app", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) { response.Success(c, a) }))
+	group.GET("/inference-group", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) {
+		group, err := h.platform.BoundInferenceGroup(c.Request.Context(), a)
+		openPlatformResult(c, group, err)
+	}))
 	group.GET("/wallet", access("app:read", h.wallet))
 	group.GET("/wallet/ledger", access("app:read", h.ledger))
 	group.GET("/users", access("merchants:manage", h.merchants))
@@ -116,7 +121,11 @@ func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access 
 	group.POST("/users/:merchant_id/allocate", access("points:transfer", h.transfer("allocate")))
 	group.POST("/users/:merchant_id/reclaim", access("points:transfer", h.transfer("reclaim")))
 	group.GET("/payment-methods", access("recharge", func(c *gin.Context, _ service.OpenPlatformApplication) {
-		methods, err := h.payment.OpenPlatformPaymentMethods(c.Request.Context())
+		id, ok := openPlatformQueryID(c, "package_id")
+		if !ok {
+			return
+		}
+		methods, err := h.payment.OpenPlatformPaymentMethods(c.Request.Context(), id)
 		openPlatformResult(c, methods, err)
 	}))
 	group.GET("/recharge-packages", access("recharge", func(c *gin.Context, _ service.OpenPlatformApplication) { h.packages(false)(c) }))
@@ -363,6 +372,11 @@ func (h openPlatformHandler) packages(admin bool) gin.HandlerFunc {
 			if !openPlatformBody(c, &p) {
 				return
 			}
+			if p.Name == "" && p.Currency == "" {
+				saved, err := h.platform.SavePackagePricing(ctx, id, p.Price, p.Points)
+				openPlatformResult(c, saved, err)
+				return
+			}
 			saved, err := h.platform.SavePackage(ctx, id, p)
 			openPlatformResult(c, saved, err)
 			return
@@ -375,6 +389,38 @@ func (h openPlatformHandler) packages(admin bool) gin.HandlerFunc {
 		p, err := h.platform.Packages(ctx, admin, int(min(100000, openPlatformCursor(c, "offset"))))
 		openPlatformResult(c, p, err)
 	}
+}
+
+func (h openPlatformHandler) packageStatus(c *gin.Context) {
+	id, ok := openPlatformID(c, "package_id")
+	if !ok {
+		return
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !openPlatformBody(c, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		response.BadRequest(c, "缺少套餐上架状态")
+		return
+	}
+	item, err := h.platform.SetPackageEnabled(c.Request.Context(), id, *input.Enabled)
+	openPlatformResult(c, item, err)
+}
+
+func openPlatformQueryID(c *gin.Context, name string) (int64, bool) {
+	raw := c.Query(name)
+	if raw == "" {
+		return 0, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "无效的 "+name)
+		return 0, false
+	}
+	return id, true
 }
 
 func (h openPlatformHandler) orders(c *gin.Context, a service.OpenPlatformApplication) {
@@ -497,12 +543,31 @@ func (h openPlatformHandler) usage(c *gin.Context, a service.OpenPlatformApplica
 		return
 	}
 	model := c.Query("model")
+	walletType := c.Query("wallet_type")
+	merchantID, ok := openPlatformQueryID(c, "merchant_id")
+	if !ok {
+		return
+	}
+	if (walletType != "" && walletType != "application" && walletType != "merchant") ||
+		(walletType == "merchant") != (merchantID > 0) {
+		response.BadRequest(c, "wallet_type 必须为 application 或 merchant，子商户查询须指定 merchant_id")
+		return
+	}
+	var walletID int64
+	if walletType != "" {
+		wallet, err := h.platform.Wallet(ctx, a.ID, merchantID)
+		if err != nil {
+			openPlatformResult(c, nil, err)
+			return
+		}
+		walletID = wallet.ID
+	}
 	if strings.HasSuffix(c.FullPath(), "/summary") {
-		item, err := h.platform.UsageSummary(ctx, a.ID, external, model, from, to)
+		item, err := h.platform.UsageSummary(ctx, a.ID, external, model, from, to, walletID)
 		openPlatformResult(c, item, err)
 		return
 	}
-	rows, err := h.platform.Usage(ctx, a.ID, id, openPlatformCursor(c, "before"), external, model, from, to)
+	rows, err := h.platform.Usage(ctx, a.ID, id, openPlatformCursor(c, "before"), external, model, from, to, walletID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

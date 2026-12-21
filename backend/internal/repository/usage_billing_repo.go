@@ -213,6 +213,15 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 		result.NewBalance = &newBalance
 		result.BalanceOverdrafted = !sufficient
+		debit := usageBillingAmount(cmd.BalanceCost)
+		if !sufficient {
+			debit = debit.Add(usageBillingAmount(newBalance))
+		}
+		if debit.IsPositive() {
+			if _, err := tx.ExecContext(ctx, "SELECT enqueue_affiliate_usage_rebate($1,$2,'balance',$3,$4)", cmd.RequestID, cmd.APIKeyID, cmd.UserID, debit); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。
@@ -354,6 +363,11 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 		RETURNING balance, frozen_balance
 	`, cmd.HoldAmount, cmd.ActualAmount, cmd.UserID).Scan(&balance, &frozen)
 	if err == nil {
+		if cmd.ActualAmount > 0 {
+			if _, err := tx.ExecContext(ctx, "SELECT enqueue_affiliate_usage_rebate($1,$2,'balance',$3,$4)", cmd.RequestID, cmd.APIKeyID, cmd.UserID, usageBillingAmount(cmd.ActualAmount)); err != nil {
+				return nil, err
+			}
+		}
 		return &service.BatchImageBalanceHoldResult{NewBalance: &balance, FrozenBalance: &frozen}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

@@ -93,7 +93,12 @@
             <span v-else class="text-sm text-gray-900 dark:text-white">¥{{ formatAmount(row.pay_amount) }}</span>
           </template>
           <template #cell-rebate_amount="{ row }">
-            <AmountText :value="row.rebate_amount" strong />
+            <span v-if="row.asset === 'points'" class="font-semibold">{{ row.rebate_amount }} {{ t('openPlatform.points') }}</span>
+            <AmountText v-else :value="row.rebate_amount" strong />
+          </template>
+          <template #cell-rebate_source="{ row }">
+            <span>{{ t(row.source === 'usage' ? 'openPlatform.usageRebateSource' : 'openPlatform.rechargeRebateSource') }}</span>
+            <code v-if="row.usage_request_id" class="block max-w-48 truncate text-xs" :title="row.usage_request_id">{{ row.usage_request_id }}</code>
           </template>
           <template #cell-action="{ row }">
             <span :class="['badge whitespace-nowrap', row.action === 'withdraw' ? 'badge-warning' : 'badge-primary']">
@@ -222,6 +227,7 @@ const columns = computed<Column[]>(() => {
       { key: 'invitee', label: t('admin.affiliates.records.invitee'), sortable: true },
       { key: 'order_amount', label: t('admin.affiliates.records.orderAmount'), sortable: true },
       { key: 'pay_amount', label: t('admin.affiliates.records.payAmount'), sortable: true },
+      { key: 'rebate_source', label: t('openPlatform.rebateSource'), sortable: false },
       { key: 'rebate_amount', label: t('admin.affiliates.records.rebateAmount') },
       { key: 'payment_type', label: t('admin.affiliates.records.paymentType'), sortable: true },
       { key: 'order_status', label: t('admin.affiliates.records.orderStatus'), sortable: true },

@@ -39,7 +39,6 @@ func NewOpenPlatform(client *dbent.Client) *OpenPlatform {
 
 var (
 	openPlatformNumber      = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-	openPlatformCurrency    = regexp.MustCompile(`^[A-Z]{3}$`)
 	errOpenPlatformNotFound = infraerrors.NotFound("OPEN_PLATFORM_NOT_FOUND", "未找到对应的开放平台资源")
 	errOpenPlatformInvalid  = infraerrors.BadRequest("OPEN_PLATFORM_INVALID", "开放平台请求参数无效")
 	errOpenPlatformConflict = infraerrors.Conflict("OPEN_PLATFORM_CONFLICT", "业务编号已被其他操作使用，或资源状态已变化")

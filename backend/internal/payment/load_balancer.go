@@ -62,6 +62,12 @@ func WithWxpayJSAPIAppID(ctx context.Context, appID string) context.Context {
 	return context.WithValue(ctx, wxpayJSAPIAppIDContextKey, appID)
 }
 
+const strictAmountSelectionKey contextKey = "payment.strict_amount_selection"
+
+func WithStrictAmountSelection(ctx context.Context) context.Context {
+	return context.WithValue(ctx, strictAmountSelectionKey, true)
+}
+
 func wxpayJSAPIAppIDFromContext(ctx context.Context) string {
 	if ctx == nil {
 		return ""
@@ -103,6 +109,9 @@ func (lb *DefaultLoadBalancer) SelectInstance(
 	// Step 3: filter by limits.
 	available := filterByLimits(candidates, paymentType, orderAmount)
 	if len(available) == 0 {
+		if strict, _ := ctx.Value(strictAmountSelectionKey).(bool); strict || len(candidates) == 0 {
+			return nil, nil
+		}
 		slog.Warn("all instances exceeded limits, using full candidate list",
 			"provider", providerKey, "payment_type", paymentType,
 			"order_amount", orderAmount, "count", len(candidates))
@@ -272,7 +281,7 @@ func getInstanceChannelLimits(inst *dbent.PaymentProviderInstance, paymentType P
 
 // pickByStrategy selects one instance from the available candidates.
 func (lb *DefaultLoadBalancer) pickByStrategy(candidates []instanceCandidate, strategy Strategy) instanceCandidate {
-	if strategy == StrategyLeastAmount && len(candidates) > 1 {
+	if strategy == StrategyLeastAmount {
 		return pickLeastAmount(candidates)
 	}
 	// Default: round-robin.

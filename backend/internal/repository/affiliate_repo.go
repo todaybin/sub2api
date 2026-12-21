@@ -629,16 +629,25 @@ func (r *affiliateRepository) ListAffiliateRebateRecords(ctx context.Context, fi
 	client := clientFromContext(ctx, r.client)
 	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{
 		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
-		"po.id::text", "po.out_trade_no", "po.payment_type", "po.status",
+		"po.id::text", "po.out_trade_no", "po.payment_type", "po.status", "ual.request_id",
 	})
 	// 返利记录列出全部 accrue 流水：非订单来源的流水没有订单，被邀请人账号
 	// 删除后 source_user_id 为 NULL，这两类行都保留。
 	baseJoin := `
-FROM user_affiliate_ledger ual
+FROM (
+    SELECT l.user_id,l.source_user_id,l.source_order_id,l.amount,l.created_at,
+           'balance' AS asset,CASE WHEN u.id IS NULL THEN 'recharge' ELSE 'usage' END AS source,
+           COALESCE(u.request_id,'') AS request_id
+    FROM user_affiliate_ledger l LEFT JOIN affiliate_usage_rebates u ON u.id=l.usage_rebate_id
+    WHERE l.action='accrue'
+    UNION ALL
+    SELECT inviter_id,invitee_id,NULL,rebate,settled_at,'points','usage',request_id
+    FROM affiliate_usage_rebates WHERE asset='points' AND rebate>0
+) ual
 JOIN users inviter ON inviter.id = ual.user_id
 LEFT JOIN users invitee ON invitee.id = ual.source_user_id
 LEFT JOIN payment_orders po ON po.id = ual.source_order_id
-WHERE ual.action = 'accrue'`
+WHERE true`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
 	}
@@ -674,7 +683,7 @@ SELECT po.id,
        ual.amount::double precision,
        COALESCE(po.payment_type, ''),
        COALESCE(po.status, ''),
-       ual.created_at
+       ual.created_at, ual.asset, ual.source, ual.request_id
 `+baseJoin+where+`
 `+orderBy+`
 LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
@@ -705,6 +714,9 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&item.PaymentType,
 			&item.OrderStatus,
 			&item.CreatedAt,
+			&item.Asset,
+			&item.Source,
+			&item.UsageRequestID,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -1392,4 +1404,88 @@ func scanInt64(ctx context.Context, client affiliateQueryExecer, query string, a
 		return 0, err
 	}
 	return v, nil
+}
+
+func (r *affiliateRepository) WithAffiliateQuotaLock(ctx context.Context, userID int64, fn func(context.Context) error) error {
+	return r.withTx(ctx, func(txCtx context.Context, db *dbent.Client) error {
+		rows, err := db.QueryContext(txCtx, "SELECT user_id FROM user_affiliates WHERE user_id=$1 FOR UPDATE", userID)
+		if err != nil {
+			return err
+		}
+		if rows.Next() {
+			var locked int64
+			if err = rows.Scan(&locked); err != nil {
+				_ = rows.Close()
+				return err
+			}
+		}
+		if err = rows.Close(); err != nil {
+			return err
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		return fn(txCtx)
+	})
+}
+
+func (r *affiliateRepository) AffiliatePoints(ctx context.Context, userID int64) (service.AffiliatePointsSummary, string, error) {
+	var result service.AffiliatePointsSummary
+	var claimedBalance string
+	rows, err := r.client.QueryContext(ctx, `SELECT
+		COALESCE(sum(rebate) FILTER (WHERE claimed_at IS NULL AND available_at<=now()),0)::text,
+		COALESCE(sum(rebate) FILTER (WHERE claimed_at IS NULL AND available_at>now()),0)::text,
+		COALESCE(sum(rebate) FILTER (WHERE claimed_at IS NOT NULL),0)::text,
+		(SELECT COALESCE(sum(amount),0)::text FROM user_affiliate_ledger WHERE user_id=$1 AND action='transfer')
+		FROM affiliate_usage_rebates WHERE inviter_id=$1 AND asset='points' AND rebate>0`, userID)
+	if err != nil {
+		return result, "", err
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		err = rows.Scan(&result.Available, &result.Frozen, &result.Claimed, &claimedBalance)
+	}
+	if err != nil {
+		return result, "", err
+	}
+	return result, claimedBalance, rows.Err()
+}
+
+func (r *affiliateRepository) ClaimAffiliatePoints(ctx context.Context, userID int64) (string, error) {
+	var amount string
+	err := r.WithAffiliateQuotaLock(ctx, userID, func(txCtx context.Context) error {
+		db := dbent.TxFromContext(txCtx).Client()
+		rows, err := db.QueryContext(txCtx, `WITH claimed AS (
+		    UPDATE affiliate_usage_rebates SET claimed_at=now()
+		    WHERE inviter_id=$1 AND asset='points' AND rebate>0 AND claimed_at IS NULL AND available_at<=now()
+		    RETURNING id, rebate
+		), payout AS (
+		    SELECT min(id) AS claim_id,sum(rebate) AS amount FROM claimed HAVING count(*)>0
+		), credited AS (
+		    UPDATE users SET points_balance=points_balance+payout.amount,updated_at=now()
+		    FROM payout WHERE id=$1 AND deleted_at IS NULL RETURNING points_balance,payout.amount,payout.claim_id
+		)
+		INSERT INTO points_ledger(user_id,operation_id,kind,amount,balance_after)
+		SELECT $1,'affiliate:' || claim_id,'affiliate_rebate',amount,points_balance FROM credited RETURNING amount::text`, userID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		if !rows.Next() {
+			if err = rows.Err(); err != nil {
+				return err
+			}
+			return service.ErrAffiliateQuotaEmpty
+		}
+		if err = rows.Scan(&amount); err != nil {
+			return err
+		}
+		if err = rows.Close(); err != nil {
+			return err
+		}
+		_, err = db.ExecContext(txCtx, `INSERT INTO auth_cache_invalidation_outbox(cache_key)
+		   SELECT encode(sha256(convert_to(key,'UTF8')),'hex') FROM api_keys WHERE user_id=$1 AND deleted_at IS NULL AND key<>''`, userID)
+		return err
+	})
+	return amount, err
 }
