@@ -352,7 +352,7 @@ func (s *PaymentService) ResolveOpenPlatformCheckout(ctx context.Context, ticket
 		err = openPlatformOne(ctx, s.entClient, "SELECT checkout FROM open_platform_recharge_orders WHERE order_id=$1", []any{order.ID}, &encrypted)
 		if err == nil && encrypted != nil {
 			var body string
-			body, err = payment.Decrypt(*encrypted, s.configService.encryptionKey)
+			body, err = payment.Decrypt(*encrypted, s.configService.encryptionKey) //nolint:staticcheck // 收银台数据沿用已存储的加密格式。
 			result.Payment = json.RawMessage(body)
 		}
 	}
@@ -370,7 +370,7 @@ func (s *PaymentService) persistOpenPlatformCheckout(ctx context.Context, result
 	if err != nil {
 		return err
 	}
-	encrypted, err := payment.Encrypt(string(body), s.configService.encryptionKey)
+	encrypted, err := payment.Encrypt(string(body), s.configService.encryptionKey) //nolint:staticcheck // 收银台凭据继续加密存储。
 	if err != nil {
 		return err
 	}

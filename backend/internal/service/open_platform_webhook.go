@@ -94,7 +94,7 @@ func (s *PaymentService) SaveOpenPlatformWebhook(ctx context.Context, appID int6
 				return err
 			}
 			hook.Secret = hex.EncodeToString(raw[:])
-			encrypted, err = payment.Encrypt(hook.Secret, s.configService.encryptionKey)
+			encrypted, err = payment.Encrypt(hook.Secret, s.configService.encryptionKey) //nolint:staticcheck // 回调签名密钥继续加密存储。
 			if err != nil {
 				return err
 			}
@@ -280,7 +280,7 @@ func (s *PaymentService) deliverOpenPlatformWebhook(ctx context.Context, job ope
 		[]any{job.Event.AppID, job.Version}, &active); err != nil {
 		return "configuration_unavailable"
 	}
-	secret, err := payment.Decrypt(job.EncryptedSecret, s.configService.encryptionKey)
+	secret, err := payment.Decrypt(job.EncryptedSecret, s.configService.encryptionKey) //nolint:staticcheck // 读取已存储的回调签名密钥。
 	if err != nil {
 		return "secret_unavailable"
 	}

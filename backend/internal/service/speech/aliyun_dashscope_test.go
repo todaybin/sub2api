@@ -33,7 +33,7 @@ func TestDashScopeASRTaskLifecycle(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				var request struct {
 					Header struct {
 						TaskID string `json:"task_id"`
@@ -69,7 +69,7 @@ func TestDashScopeASRTaskLifecycle(t *testing.T) {
 			var segments []Segment
 			stream, err := adapter.StartASR(ctx, Model{Engine: "dashscope", Region: "cn-beijing", UpstreamModel: modelID, Languages: []string{"auto"}}, Credentials{APIKey: "fixture-key", WorkspaceID: "fixture-workspace"}, "", func(s Segment) error { segments = append(segments, s); return nil })
 			require.NoError(t, err)
-			defer stream.Close()
+			defer func() { _ = stream.Close() }()
 			require.NoError(t, stream.Send(ctx, make([]byte, 3200)))
 			require.NoError(t, stream.Finish(ctx))
 			require.Len(t, segments, 2)
@@ -151,7 +151,7 @@ func TestLiveAliyunDashScope(t *testing.T) {
 			if err != nil {
 				t.Fatalf("启动失败 %s", safeLiveError(err))
 			}
-			defer stream.Close()
+			defer func() { _ = stream.Close() }()
 			for offset := 0; offset < len(pcm); offset += 3200 {
 				end := offset + 3200
 				if end > len(pcm) {
@@ -208,7 +208,7 @@ func TestLiveAliyunCosyVoiceStreaming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("启动失败 %s", safeLiveError(err))
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	firstAudio := make(chan struct{}, 1)
 	type result struct {
 		size int

@@ -107,7 +107,7 @@ func (r *usageBillingRepository) FinishOpenPlatformVideo(ctx context.Context, id
 	if current == state {
 		return nil
 	}
-	if current != "active" && !(current == "submitting" && state == "failed") {
+	if current != "active" && (current != "submitting" || state != "failed") {
 		return service.ErrUsageBillingRequestConflict
 	}
 	if state == "failed" {
