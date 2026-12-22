@@ -19,11 +19,11 @@ import (
 
 func TestUpdateSettingsPartialPayloadKeepsUnsentKeys(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
-		service.SettingKeySiteName:         "Example Gateway",
-		service.SettingKeySiteSubtitle:     "Example Gateway Platform",
-		service.SettingKeySMTPHost:         "smtp.example.com",
-		service.SettingKeySMTPFrom:         "noreply@example.com",
-		service.SettingKeyTurnstileEnabled: "true",
+		service.SettingKeySiteName:            "Example Gateway",
+		service.SettingKeySiteSubtitle:        "Example Gateway Platform",
+		service.SettingKeySMTPHost:            "smtp.example.com",
+		service.SettingKeySMTPFrom:            "noreply@example.com",
+		service.SettingKeyTurnstileEnabled:    "true",
 		service.SettingKeyDefaultSignupPoints: "375",
 	})
 

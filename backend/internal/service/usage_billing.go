@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
- "encoding/json"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -37,7 +37,7 @@ type UsageBillingCommand struct {
 	CacheReadTokens     int
 	ImageCount          int
 	MediaType           string
- MediaMetadata map[string]any `json:",omitempty"`
+	MediaMetadata       map[string]any `json:",omitempty"`
 
 	BalanceCost         float64
 	PointsReservationID string
@@ -153,7 +153,10 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	if c.SpeechPoints != nil {
 		raw += fmt.Sprintf("|speech-points:%0.8f", *c.SpeechPoints)
 	}
- if len(c.MediaMetadata)>0 {encoded,_:=json.Marshal(c.MediaMetadata);raw+="|media:"+string(encoded)}
+	if len(c.MediaMetadata) > 0 {
+		encoded, _ := json.Marshal(c.MediaMetadata)
+		raw += "|media:" + string(encoded)
+	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
@@ -195,9 +198,9 @@ type UsageBillingApplyResult struct {
 
 // BatchImageBalanceHoldCommand describes an idempotent balance hold operation.
 type BatchImageBalanceHoldCommand struct {
-	OpenPlatform *OpenPlatformBillingScope
-	Model string
-	ImageCount int
+	OpenPlatform       *OpenPlatformBillingScope
+	Model              string
+	ImageCount         int
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string
@@ -235,7 +238,7 @@ func buildBatchImageBalanceHoldFingerprint(c *BatchImageBalanceHoldCommand) stri
 		raw += "|" + payloadHash
 	}
 	if scope := c.OpenPlatform; scope != nil {
-		raw += fmt.Sprintf("|app:%d|wallet:%d|key:%d|owner:%d|external:%q|model:%q|images:%d",scope.AppID,scope.WalletID,scope.AppKeyID,scope.OwnerID,scope.ExternalUserID,c.Model,c.ImageCount)
+		raw += fmt.Sprintf("|app:%d|wallet:%d|key:%d|owner:%d|external:%q|model:%q|images:%d", scope.AppID, scope.WalletID, scope.AppKeyID, scope.OwnerID, scope.ExternalUserID, c.Model, c.ImageCount)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

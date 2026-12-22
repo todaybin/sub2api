@@ -22,23 +22,23 @@ func TestOpenPlatformExternalIDRoundTrip(t *testing.T) {
 }
 
 func TestOpenPlatformVideoResult(t *testing.T) {
- task:=&OpenPlatformVideoTask{TaskID:"task",Pending:GrokVideoPendingBilling{Model:"grok-imagine-video",VideoResolution:"720p",VideoDurationSeconds:8}}
- got,state,err:=openPlatformVideoResult(task,[]byte(`{"status":"done","video":{"url":"https://example.com/video.mp4","duration":7}}`))
- require.NoError(t,err)
- require.Equal(t,"settled",state)
- require.Equal(t,7,got.VideoDurationSeconds)
- require.Equal(t,"720p",got.VideoResolution)
- task.Endpoint=SeedanceEndpointCreate
- got,state,err=openPlatformVideoResult(task,[]byte(`{"status":"succeeded","usage":{"completion_tokens":42}}`))
- require.NoError(t,err)
- require.Equal(t,"settled",state)
- require.Equal(t,42,got.Usage.OutputTokens)
- _,_,err=openPlatformVideoResult(task,[]byte(`{"status":"succeeded"}`))
- require.Error(t,err)
- got,state,err=openPlatformVideoResult(task,[]byte(`{"status":"failed"}`))
- require.NoError(t,err)
- require.Nil(t,got)
- require.Equal(t,"failed",state)
+	task := &OpenPlatformVideoTask{TaskID: "task", Pending: GrokVideoPendingBilling{Model: "grok-imagine-video", VideoResolution: "720p", VideoDurationSeconds: 8}}
+	got, state, err := openPlatformVideoResult(task, []byte(`{"status":"done","video":{"url":"https://example.com/video.mp4","duration":7}}`))
+	require.NoError(t, err)
+	require.Equal(t, "settled", state)
+	require.Equal(t, 7, got.VideoDurationSeconds)
+	require.Equal(t, "720p", got.VideoResolution)
+	task.Endpoint = SeedanceEndpointCreate
+	got, state, err = openPlatformVideoResult(task, []byte(`{"status":"succeeded","usage":{"completion_tokens":42}}`))
+	require.NoError(t, err)
+	require.Equal(t, "settled", state)
+	require.Equal(t, 42, got.Usage.OutputTokens)
+	_, _, err = openPlatformVideoResult(task, []byte(`{"status":"succeeded"}`))
+	require.Error(t, err)
+	got, state, err = openPlatformVideoResult(task, []byte(`{"status":"failed"}`))
+	require.NoError(t, err)
+	require.Nil(t, got)
+	require.Equal(t, "failed", state)
 }
 
 func TestOpenPlatformWebhookRetrySchedule(t *testing.T) {

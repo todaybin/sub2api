@@ -262,9 +262,11 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 	holdID := BatchImageHoldRequestID(batchID)
 	holdAmount := pricingSnapshot.HoldAmount
 	var appScope *OpenPlatformBillingScope
-	if scope, ok := OpenPlatformBillingFromContext(ctx); ok { appScope = &scope }
+	if scope, ok := OpenPlatformBillingFromContext(ctx); ok {
+		appScope = &scope
+	}
 	job, err := s.Repo.CreateBatchImageJob(ctx, CreateBatchImageJobParams{
-		OpenPlatform: appScope,
+		OpenPlatform:            appScope,
 		BatchID:                 batchID,
 		UserID:                  owner.UserID,
 		APIKeyID:                &apiKeyID,

@@ -481,7 +481,9 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 		}
 	}
 	if err := validateRefundProviderResponse(resp); err != nil {
-  if o.OrderType==openPlatformOrderType && (resp==nil || strings.TrimSpace(resp.Status)!=payment.ProviderStatusFailed) {return nil,err}
+		if o.OrderType == openPlatformOrderType && (resp == nil || strings.TrimSpace(resp.Status) != payment.ProviderStatusFailed) {
+			return nil, err
+		}
 		return s.finalizeRefundFailed(ctx, plan, err)
 	}
 	switch strings.TrimSpace(resp.Status) {

@@ -32,8 +32,8 @@ var (
 // ImageTaskRecord is the private Redis representation of an asynchronous image
 // request. Ownership fields are intentionally omitted from the public view.
 type ImageTaskRecord struct {
-	ExecutionUntil int64 `json:"execution_until,omitempty"`
-	OpenPlatform *OpenPlatformBillingScope `json:"open_platform,omitempty"`
+	ExecutionUntil int64                     `json:"execution_until,omitempty"`
+	OpenPlatform   *OpenPlatformBillingScope `json:"open_platform,omitempty"`
 	// An upload claim is private. A reader sees processing until its owner
 	// publishes a terminal record. Never re-upload after a lost response.
 	UploadClaim string          `json:"upload_claim,omitempty"`
@@ -230,7 +230,9 @@ func (s *ImageTaskService) Get(ctx context.Context, owner ImageTaskOwner, id str
 
 func openPlatformTaskOwner(ctx context.Context, stored *OpenPlatformBillingScope) bool {
 	scope, ok := OpenPlatformBillingFromContext(ctx)
-	if stored == nil { return !ok }
+	if stored == nil {
+		return !ok
+	}
 	return ok && stored.AppID == scope.AppID && stored.WalletID == scope.WalletID && stored.ExternalUserID == scope.ExternalUserID
 }
 
