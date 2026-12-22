@@ -147,8 +147,8 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
- MediaType string
- MediaMetadata map[string]any
+	MediaType             string
+	MediaMetadata         map[string]any
 	PointsPayment         *PointsPayment
 	Cost                  *CostBreakdown
 	User                  *User
@@ -380,7 +380,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		AccountID:          p.Account.ID,
 		AccountType:        p.Account.Type,
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
-  MediaType:p.MediaType,MediaMetadata:p.MediaMetadata,
+		MediaType:          p.MediaType, MediaMetadata: p.MediaMetadata,
 	}
 	if usageLog != nil {
 		cmd.Model = usageLog.Model
@@ -1254,8 +1254,9 @@ func (s *GatewayService) calculateRecordUsageCost(
 	if result.ImageCount > 0 {
 		if !imageCountBillingApplies(apiKey, result.ImageEndpoint) {
 			if resolved := s.resolveChannelPricing(ctx, billingModel, apiKey); resolved != nil && resolved.Mode == BillingModeToken {
-				// 管理员配置的分组价和渠道价为最终价，同时保留自定义供应商成本换算。
+				// resolved 来自分组价或渠道价，是管理员配置的最终价，不叠加上游端点价格倍数。
 				cost := s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+				applyIndependentImageTokenRate(apiKey, cost, multiplier, imageMultiplier)
 				baseCost := s.calculateTokenCost(ctx, result, apiKey, billingModel, 1, pricingAt)
 				return finalize(cost, baseCost)
 			}
@@ -1632,6 +1633,16 @@ func (s *GatewayService) buildRecordUsageLog(
 	durationMs := int(result.Duration.Milliseconds())
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
+	if result.geminiImageOutputObserved && result.ImageCount > 0 && result.Usage.ImageOutputTokens <= 0 &&
+		cost != nil && cost.BillingMode == string(BillingModeToken) {
+		slog.Warn("gemini_image_output_tokens_missing",
+			"account_id", account.ID,
+			"request_id", requestID,
+			"sent_model", sentModel,
+			"image_count", result.ImageCount,
+			"output_tokens", result.Usage.OutputTokens,
+		)
+	}
 	if result.UpstreamResponseModelConflict {
 		slog.Warn("upstream_response_model_conflict",
 			"platform", account.Platform,
@@ -1687,8 +1698,8 @@ func (s *GatewayService) buildRecordUsageLog(
 		SubscriptionID:           optionalSubscriptionID(subscription),
 		CreatedAt:                time.Now(),
 	}
-	if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
-		usageLog.RateMultiplier = imageMultiplier
+	if result.ImageCount > 0 {
+		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
 	}
 	if input.CyberBlocked {
 		usageLog.RequestType = RequestTypeCyberBlocked
