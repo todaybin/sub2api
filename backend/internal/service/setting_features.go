@@ -18,12 +18,9 @@ import (
 
 // IsRegistrationEnabled 检查是否开放注册
 func (s *SettingService) IsRegistrationEnabled(ctx context.Context) bool {
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyRegistrationEnabled)
-	if err != nil {
-		// 安全默认：如果设置不存在或查询出错，默认关闭注册
-		return false
-	}
-	return value == "true"
+	// Sub2API 用户只能由 ZoomTK 平台的签名集成开户。
+	// 保留设置项以兼容历史数据库和管理响应，不能作为独立注册授权。
+	return false
 }
 
 // IsEmailVerifyEnabled 检查是否开启邮件验证

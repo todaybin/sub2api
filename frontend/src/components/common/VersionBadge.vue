@@ -107,10 +107,10 @@
                 </div>
                 <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
                   {{
-                    hasUpdate
-                      ? t('version.latestVersion') + ': v' + latestVersion
-                      : selfUpdateAvailable
-                        ? t('version.customLatestVersion') + ': v' + selfUpdateVersion
+                    selfUpdateAvailable
+                      ? t('version.customLatestVersion') + ': v' + selfUpdateVersion
+                      : hasUpdate
+                        ? t('version.latestVersion') + ': v' + latestVersion
                         : t('version.upToDate')
                   }}
                 </p>
@@ -297,7 +297,7 @@
               </div>
 
               <!-- Priority 4: A newer release from the configured self-update source -->
-              <div v-else-if="selfUpdateAvailable && selfUpdateEnabled" class="space-y-2">
+              <div v-else-if="selfUpdateAvailable" class="space-y-2">
                 <!-- Update info card -->
                 <div
                   class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/50 dark:bg-amber-900/20"
@@ -324,6 +324,7 @@
 
                 <!-- Update button -->
                 <button
+                  v-if="selfUpdateEnabled"
                   @click="handleUpdate"
                   :disabled="updating"
                   class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
@@ -347,9 +348,27 @@
                   {{ updating ? t('version.updating') : t('version.updateNow') }}
                 </button>
 
+                <a
+                  v-else-if="selfUpdateReleaseInfo?.html_url && selfUpdateReleaseInfo.html_url !== '#'"
+                  :href="selfUpdateReleaseInfo.html_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-600"
+                >
+                  <Icon name="externalLink" size="sm" :stroke-width="2" />
+                  {{ t('version.viewRelease') }}
+                </a>
+
+                <div
+                  v-if="!selfUpdateEnabled"
+                  class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 dark:border-blue-800/50 dark:bg-blue-900/20"
+                >
+                  <p class="text-xs text-blue-600 dark:text-blue-400">{{ t('version.sourceModeHint') }}</p>
+                </div>
+
                 <!-- View release link -->
                 <a
-                  v-if="selfUpdateReleaseInfo?.html_url && selfUpdateReleaseInfo.html_url !== '#'"
+                  v-if="selfUpdateEnabled && selfUpdateReleaseInfo?.html_url && selfUpdateReleaseInfo.html_url !== '#'"
                   :href="selfUpdateReleaseInfo.html_url"
                   target="_blank"
                   rel="noopener noreferrer"

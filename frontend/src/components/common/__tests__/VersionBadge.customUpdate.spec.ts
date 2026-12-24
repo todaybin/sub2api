@@ -7,11 +7,14 @@ const source = readFileSync(resolve(process.cwd(), 'src/components/common/Versio
 describe('VersionBadge custom release updates', () => {
   it('keeps official notices visible without rendering an update command', () => {
     expect(source).toContain('hasUpdate && !selfUpdateAvailable')
-    expect(source).toContain("t('version.waitingForCustomRelease')")
+    expect(source).toContain('v-else-if="selfUpdateAvailable"')
+    expect(source).toContain("t('version.sourceModeHint')")
   })
 
   it('only renders and invokes update for a newer self-update release', () => {
-    expect(source).toContain('selfUpdateAvailable && selfUpdateEnabled')
+    expect(source).toContain('v-else-if="selfUpdateAvailable"')
+    expect(source).toContain('v-if="selfUpdateEnabled"')
+    expect(source).toContain('selfUpdateReleaseInfo?.html_url')
     expect(source).toContain('v{{ selfUpdateVersion }}')
     expect(source).toContain(
       'if (!selfUpdateEnabled.value || !selfUpdateAvailable.value || updating.value) return'

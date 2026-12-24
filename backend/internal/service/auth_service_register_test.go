@@ -267,6 +267,17 @@ func newAuthService(repo *userRepoStub, settings map[string]string, emailCache E
 	)
 }
 
+func TestPortalRejectsLegacySignupFlags(t *testing.T) {
+	repo := &userRepoStub{}
+	svc := newAuthService(repo, map[string]string{SettingKeyRegistrationEnabled: "true", SettingKeyDingTalkConnectBypassRegistration: "true"}, nil, nil)
+	ctx := context.Background()
+	_, u, e := svc.Register(ctx, "new@example.org", "password")
+	require.ErrorIs(t, e, ErrRegDisabled)
+	require.Nil(t, u)
+	require.ErrorIs(t, svc.SendVerifyCode(ctx, "new@example.org"), ErrRegDisabled)
+	require.False(t, svc.IsRegistrationEnabled(ctx))
+}
+
 func TestAuthService_Register_Disabled(t *testing.T) {
 	repo := &userRepoStub{}
 	service := newAuthService(repo, map[string]string{
@@ -997,7 +1008,7 @@ func TestCanBypassRegistrationDisabledForOAuth(t *testing.T) {
 			want:  false,
 		},
 		{
-			name:         "dingtalk enabled + bypass=true + policy=internal_only → true",
+			name:         "dingtalk enabled + bypass=true + policy=internal_only remains blocked",
 			signupSource: "dingtalk",
 			settings: map[string]string{
 				SettingKeyDingTalkConnectEnabled:               "true",
@@ -1005,7 +1016,7 @@ func TestCanBypassRegistrationDisabledForOAuth(t *testing.T) {
 				SettingKeyDingTalkConnectCorpRestrictionPolicy: "internal_only",
 			},
 			dtCfg: minDingTalkURLs(),
-			want:  true,
+			want:  false,
 		},
 	}
 	for _, tc := range cases {

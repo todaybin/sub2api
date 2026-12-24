@@ -24,6 +24,8 @@ curl "$BASE_URL/v1/chat/completions" \
   -d '{"model":"后台分组内模型","messages":[{"role":"user","content":"你好"}]}'
 ```
 
+使用[第三方专用账号密钥](./accounts.md)时，本平台从密钥识别账号和扣费钱包。可省略 `X-External-User-Id`，提供该请求头时必须与账号绑定标识一致。
+
 ## 模型协议和请求地址
 
 每种模型协议、异步任务操作、语音执行地址及兼容别名见[完整接口清单](./endpoints.md#inference)。

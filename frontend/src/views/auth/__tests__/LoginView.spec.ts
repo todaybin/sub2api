@@ -90,29 +90,20 @@ function mountLogin() {
   })
 }
 
-describe('LoginView registration entry', () => {
+describe('LoginView platform account entry', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
     pushMock.mockReset()
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
-  it('shows the registration entry when registration is enabled', async () => {
+  it.each([true, false])('始终使用平台注册和登录入口，历史开关为 %s', async enabled => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, registration_enabled: enabled })
     const wrapper = mountLogin()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('auth.signUp')
-  })
-
-  it('hides the registration entry when registration is disabled', async () => {
-    getPublicSettingsMock.mockResolvedValueOnce({
-      ...publicSettings,
-      registration_enabled: false
-    })
-
-    const wrapper = mountLogin()
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('auth.signUp')
+    expect(wrapper.text()).toContain('前往平台注册')
+    expect(wrapper.text()).toContain('使用 ZoomTK 平台登录')
+    expect(wrapper.find('a[href="https://platform.zoomtk.com/page/developer-platform.html#register"]').exists()).toBe(true)
   })
 })

@@ -290,6 +290,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function login2FA(tempToken: string, totpCode: string): Promise<User> {
     try {
       const response = await authAPI.login2FA({ temp_token: tempToken, totp_code: totpCode })
+      clearAuth()
       setAuthFromResponse(response)
       return user.value!
     } catch (error) {
@@ -544,6 +545,10 @@ export const useAuthStore = defineStore('auth', () => {
 
     // Actions
     login,
+    acceptPlatformLogin(response: AuthResponse) {
+      clearAuth()
+      setAuthFromResponse(response)
+    },
     loginWithPasskey,
     login2FA,
     register,

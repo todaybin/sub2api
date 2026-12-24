@@ -51,7 +51,7 @@ func NewIntegrationAdminGateway(engine *gin.Engine, settings *service.SettingSer
 			return
 		}
 		// 在读取签名正文前限制新写入端点的请求大小。
-		if strings.HasPrefix(path, "/subscriptions/control-v1/") ||
+		if path == "/open-platform/portal-applications" || strings.HasPrefix(path, "/subscriptions/control-v1/") ||
 			strings.HasPrefix(path, "/users/") && (strings.Contains(path, "/managed-api-keys") || strings.HasSuffix(path, "/workmesh-smart-routing")) {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		}

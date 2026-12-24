@@ -23,7 +23,8 @@ export default defineConfig({
       { text: '集成指南', items: [
         { text: '调用模型与传递用户标识', link: '/inference' },
         { text: '套餐、支付二维码与到账', link: '/payment' },
-        { text: '子商户划拨与用量查询', link: '/wallets' },
+        { text: '应用计费模式与用量查询', link: '/wallets' },
+        { text: '第三方专用账号', link: '/accounts' },
         { text: '回调验签与账单补拉', link: '/webhooks' },
       ] },
       { text: '接口参考', items: [

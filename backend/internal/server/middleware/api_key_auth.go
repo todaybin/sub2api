@@ -131,8 +131,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		if appRequest {
 			scope, _ := service.OpenPlatformBillingFromContext(c.Request.Context())
-			if apiKey.UserID != scope.OwnerID || apiKey.RoutingMode != "single" || apiKey.Group == nil ||
-				!apiKey.Group.AllowPointsBilling || apiKey.Group.IsSubscriptionType() {
+			if !scope.AllowsRouteKey(apiKey) {
 				AbortWithError(c, http.StatusForbidden, "OPEN_PLATFORM_ROUTE_REQUIRED", "应用模型分组不可用")
 				return
 			}

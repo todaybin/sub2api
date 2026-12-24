@@ -23,11 +23,17 @@ const speechApplicationActive = `(s.open_platform_scope IS NULL OR EXISTS (
  AND k.id=(s.open_platform_scope->>'app_key_id')::bigint AND k.revoked_at IS NULL
  AND 'inference'=ANY(string_to_array(k.scopes,','))
  AND w.id=(s.open_platform_scope->>'wallet_id')::bigint
- AND (a.mode='shared' AND w.merchant_id IS NULL OR a.mode='merchant' AND EXISTS (
- SELECT 1 FROM open_platform_merchants m JOIN users mu ON mu.id=m.user_id
+ AND (a.mode='shared' AND w.merchant_id IS NULL AND k.merchant_id IS NULL
+ OR a.mode='merchant' AND EXISTS (
+ SELECT 1 FROM open_platform_merchants m
  WHERE m.app_id=a.id AND m.id=w.merchant_id AND m.enabled
  AND m.external_user_id=s.open_platform_scope->>'external_user_id'
- AND mu.status='active' AND mu.deleted_at IS NULL))))`
+ AND (m.account_type='linked_user' AND k.merchant_id IS NULL AND EXISTS (
+     SELECT 1 FROM users mu WHERE mu.id=m.user_id AND mu.status='active' AND mu.deleted_at IS NULL)
+ OR m.account_type='external' AND k.merchant_id=m.id AND k.group_id=s.group_id AND EXISTS (
+     SELECT 1 FROM api_keys r JOIN groups g ON g.id=r.group_id
+     WHERE r.id=s.api_key_id AND r.status='active' AND r.deleted_at IS NULL AND r.routing_mode='single'
+     AND g.id=k.group_id AND ` + service.OpenPlatformAccountGroupAccess + `))))))`
 
 func (r *usageBillingRepository) CreateSpeechSession(ctx context.Context, s *service.SpeechSessionRecord) error {
 	model, err := json.Marshal(s.Model)

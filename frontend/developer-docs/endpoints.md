@@ -11,6 +11,19 @@
 | GET | `/api/v1/open-platform/app` | `app:read` | 当前应用 |
 | GET | `/api/v1/open-platform/wallet` | `app:read` | 总钱包 |
 | GET | `/api/v1/open-platform/wallet/ledger` | `app:read` | 总钱包流水 |
+| GET | `/api/v1/open-platform/account-groups` | `merchants:manage` | 查询当前应用可用于账号密钥的专属积分分组 |
+| GET | `/api/v1/open-platform/accounts` | `merchants:manage` | 列出本应用第三方专用账号 |
+| POST | `/api/v1/open-platform/accounts` | `merchants:manage` | 开户并可选签发模型密钥 |
+| GET | `/api/v1/open-platform/accounts/{merchant_id}` | `merchants:manage` | 查询账号 |
+| PATCH | `/api/v1/open-platform/accounts/{merchant_id}` | `merchants:manage` | 启用或停用账号 |
+| GET | `/api/v1/open-platform/accounts/{merchant_id}/wallet` | `merchants:manage` | 查询账号钱包 |
+| GET | `/api/v1/open-platform/accounts/{merchant_id}/ledger` | `merchants:manage` | 查询账号钱包流水 |
+| POST | `/api/v1/open-platform/accounts/{merchant_id}/allocate` | `points:transfer` | 从本应用总钱包划拨积分 |
+| POST | `/api/v1/open-platform/accounts/{merchant_id}/reclaim` | `points:transfer` | 从账号收回可用积分 |
+| GET | `/api/v1/open-platform/accounts/{merchant_id}/keys` | `merchants:manage` | 列出账号密钥 |
+| POST | `/api/v1/open-platform/accounts/{merchant_id}/keys` | `merchants:manage` | 签发账号模型密钥 |
+| PUT | `/api/v1/open-platform/accounts/{merchant_id}/keys/{key_id}/group` | `merchants:manage` | 更新账号密钥分组 |
+| DELETE | `/api/v1/open-platform/accounts/{merchant_id}/keys/{key_id}` | `merchants:manage` | 吊销账号密钥 |
 | GET | `/api/v1/open-platform/users` | `merchants:manage` | 子商户列表 |
 | POST | `/api/v1/open-platform/users` | `merchants:manage` | 绑定直推用户 |
 | GET | `/api/v1/open-platform/users/{merchant_id}` | `merchants:manage` | 子商户详情 |
@@ -36,7 +49,7 @@
 
 ## 模型推理 {#inference}
 
-使用包含 inference 权限的应用密钥。实际可用模型和协议取决于应用绑定的分组。重查任务时沿用提交任务时的调用标识。
+使用带 `inference` 权限的应用密钥，或[第三方专用账号模型密钥](./accounts.md)。实际可用模型和协议取决于应用绑定的分组。重查任务时沿用提交任务时的调用标识。
 
 | 方法 | 路径 | 权限或凭据 | 用途 |
 | --- | --- | --- | --- |
@@ -161,12 +174,10 @@
 
 ## 注册、登录与个人密钥 {#developer-account}
 
-注册与登录使用各自的凭据或验证码。登录后使用用户令牌查询个人分组和维护个人 API Key。
+新用户通过 ZoomTK 平台开通，已有账号可继续登录。登录后使用用户令牌查询个人分组和维护个人 API Key。
 
 | 方法 | 路径 | 权限或凭据 | 用途 |
 | --- | --- | --- | --- |
-| POST | `/api/v1/auth/send-verify-code` | 按请求提供 | 发送邮箱验证码 |
-| POST | `/api/v1/auth/register` | 按请求提供 | 注册账号 |
 | POST | `/api/v1/auth/login` | 按请求提供 | 账号密码登录 |
 | POST | `/api/v1/auth/login/2fa` | 按请求提供 | 提交登录二次验证 |
 | POST | `/api/v1/auth/refresh` | 按请求提供 | 刷新登录凭据 |
@@ -183,7 +194,7 @@
 
 ## 应用所有者 {#application-owner}
 
-使用用户登录令牌管理自己名下的应用，包含申请、签发密钥和查询直推候选。
+使用用户登录令牌管理自己名下的应用，包含申请、签发密钥和查询直推候选。上文第三方专用账号接口也可使用用户登录令牌，通过 `/api/v1/user/open-platform/applications/{app_id}` 下的同名路径调用。
 
 | 方法 | 路径 | 权限或凭据 | 用途 |
 | --- | --- | --- | --- |

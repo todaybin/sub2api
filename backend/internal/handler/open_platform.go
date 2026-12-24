@@ -63,6 +63,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 		apps.POST("/keys", hub.panelApplication(isAdmin)("app:read", hub.keys))
 		apps.DELETE("/keys/:key_id", hub.panelApplication(isAdmin)("app:read", hub.revokeKey))
 	}
+	backoffice.POST("/portal-applications", hub.portalApplications)
 	backoffice.PATCH("/applications/:app_id", hub.review)
 	backoffice.PUT("/applications/:app_id/inference-group", hub.inferenceKey)
 	backoffice.GET("/applications/:app_id/inference-groups", hub.panelApplication(true)("app:read", func(c *gin.Context, a service.OpenPlatformApplication) {
@@ -105,6 +106,7 @@ func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access 
 	}))
 	group.GET("/wallet", access("app:read", h.wallet))
 	group.GET("/wallet/ledger", access("app:read", h.ledger))
+	h.registerAccounts(group, access)
 	group.GET("/users", access("merchants:manage", h.merchants))
 	group.POST("/users", access("merchants:manage", h.merchants))
 	group.GET("/users/:merchant_id", access("merchants:manage", h.merchants))

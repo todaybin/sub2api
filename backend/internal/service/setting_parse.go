@@ -55,7 +55,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 
 	// 初始化默认设置
 	defaults := map[string]string{
-		SettingKeyRegistrationEnabled:                       "true",
+		SettingKeyRegistrationEnabled:                       "false",
 		SettingKeyEmailVerifyEnabled:                        "false",
 		SettingKeyRegistrationEmailSuffixWhitelist:          "[]",
 		SettingKeyRegistrationEmailDomainQuotaEnabled:       "false",
@@ -322,7 +322,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		}
 	}
 	result := &SystemSettings{
-		RegistrationEnabled:                    settings[SettingKeyRegistrationEnabled] == "true",
+		RegistrationEnabled:                    false,
 		EmailVerifyEnabled:                     emailVerifyEnabled,
 		RegistrationEmailSuffixWhitelist:       ParseRegistrationEmailSuffixWhitelist(settings[SettingKeyRegistrationEmailSuffixWhitelist]),
 		RegistrationEmailDomainQuotaEnabled:    settings[SettingKeyRegistrationEmailDomainQuotaEnabled] == "true",
@@ -521,16 +521,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		result.DingTalkConnectInternalCorpID = dingTalkBase.InternalCorpID
 	}
 
-	if v, ok := settings[SettingKeyDingTalkConnectBypassRegistration]; ok && strings.TrimSpace(v) != "" {
-		result.DingTalkConnectBypassRegistration = strings.EqualFold(strings.TrimSpace(v), "true")
-	} else {
-		result.DingTalkConnectBypassRegistration = dingTalkBase.BypassRegistration
-	}
-	// bypass_registration 仅在 internal_only 模式下有意义；其它策略下强制 false，
-	// 以保证加载出的 effective config 永远是一致状态。
-	if result.DingTalkConnectCorpRestrictionPolicy != "internal_only" {
-		result.DingTalkConnectBypassRegistration = false
-	}
+	result.DingTalkConnectBypassRegistration = false
 
 	if v, ok := settings[SettingKeyDingTalkConnectSyncCorpEmail]; ok && strings.TrimSpace(v) != "" {
 		result.DingTalkConnectSyncCorpEmail = strings.EqualFold(strings.TrimSpace(v), "true")

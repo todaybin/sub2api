@@ -25,6 +25,7 @@ type OpenPlatformBillingScope struct {
 	OwnerID        int64  `json:"owner_id"`
 	WalletID       int64  `json:"wallet_id"`
 	ExternalUserID string `json:"external_user_id"`
+	AccountGroupID int64  `json:"account_group_id,omitempty"`
 }
 
 type openPlatformBillingKey struct{}
@@ -96,39 +97,63 @@ func (s *OpenPlatform) SetInferenceGroup(ctx context.Context, appID, groupID int
 
 func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external string) (int64, OpenPlatformBillingScope, error) {
 	var scope OpenPlatformBillingScope
-	app, err := s.Authenticate(ctx, secret, "inference")
+	credential, err := s.authenticateKey(ctx, secret, "inference", true)
 	if err != nil {
 		return 0, scope, err
 	}
-	var keyID int64
-	err = openPlatformOne(ctx, s.db, "SELECT inference_key_id FROM open_platform_applications WHERE id=$1 AND inference_key_id IS NOT NULL",
-		[]any{app.ID}, &keyID)
-	if err == errOpenPlatformNotFound {
+	app, err := s.Application(ctx, credential.appID, 0)
+	if err != nil {
+		return 0, scope, err
+	}
+	if app.InferenceKeyID == nil {
 		return 0, scope, infraerrors.Forbidden("OPEN_PLATFORM_ROUTE_REQUIRED", "应用尚未配置模型分组")
 	}
-	if err != nil {
-		return 0, scope, err
-	}
-	var merchantID int64
-	if app.Mode == "merchant" {
+	var merchantID, accountGroupID int64
+	switch {
+	case credential.merchantID != nil:
+		if credential.groupID == nil || app.Mode != "merchant" {
+			return 0, scope, errOpenPlatformNotFound
+		}
+		merchantID, accountGroupID = *credential.merchantID, *credential.groupID
+		a, err := s.Account(ctx, app.ID, merchantID)
+		if err != nil {
+			return 0, scope, err
+		}
+		if !a.Enabled || (external != "" && external != a.ExternalUserID) {
+			return 0, scope, errOpenPlatformNotFound
+		}
+		if err := openPlatformCheckAccountGroup(ctx, s.db, app.ID, accountGroupID); err != nil {
+			return 0, scope, err
+		}
+		external = a.ExternalUserID
+	case app.Mode == "merchant":
 		err = openPlatformOne(ctx, s.db, `SELECT m.id FROM open_platform_merchants m JOIN users u ON u.id=m.user_id
-			WHERE m.app_id=$1 AND m.external_user_id=$2 AND m.enabled AND u.status='active' AND u.deleted_at IS NULL`,
-			[]any{app.ID, external}, &merchantID)
+            WHERE m.app_id=$1 AND m.external_user_id=$2 AND m.enabled AND m.account_type='linked_user'
+            AND u.status='active' AND u.deleted_at IS NULL`, []any{app.ID, external}, &merchantID)
 		if err != nil {
 			return 0, scope, err
 		}
 	}
-	var appKeyID int64
-	err = openPlatformOne(ctx, s.db, "SELECT id FROM open_platform_keys WHERE key_hash=encode(sha256(convert_to($1,'UTF8')),'hex') AND revoked_at IS NULL", []any{secret}, &appKeyID)
-	if err != nil {
-		return 0, scope, err
-	}
 	wallet, err := s.Wallet(ctx, app.ID, merchantID)
-	return keyID, OpenPlatformBillingScope{AppKeyID: appKeyID, AppID: app.ID, OwnerID: app.OwnerID, WalletID: wallet.ID, ExternalUserID: external}, err
+	return *app.InferenceKeyID, OpenPlatformBillingScope{
+		AppKeyID: credential.id, AppID: app.ID, OwnerID: app.OwnerID, WalletID: wallet.ID,
+		ExternalUserID: external, AccountGroupID: accountGroupID,
+	}, err
+}
+
+// AllowsRouteKey 在装载内部路由密钥后再次匹配账号 Key 的分组。
+func (s OpenPlatformBillingScope) AllowsRouteKey(key *APIKey) bool {
+	if key.UserID != s.OwnerID || key.RoutingMode != "single" || key.Group == nil ||
+		!key.Group.AllowPointsBilling || key.Group.IsSubscriptionType() {
+		return false
+	}
+	return s.AccountGroupID == 0 || (key.Group.ID == s.AccountGroupID && key.Group.IsExclusive)
 }
 
 type OpenPlatformUsage struct {
 	ID             int64           `json:"usage_id"`
+	WalletType     string          `json:"wallet_type"`
+	MerchantID     *int64          `json:"merchant_id,omitempty"`
 	ExternalUserID *string         `json:"external_user_id"`
 	RequestID      string          `json:"request_id"`
 	Model          string          `json:"model"`
@@ -148,9 +173,10 @@ func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *Usage
 	amount := decimal.NewFromFloat(points).Round(8)
 	held := decimal.NewFromFloat(hold).Round(8)
 	var id int64
+	var merchantID *int64
 	if err := openPlatformOne(ctx, db, `UPDATE open_platform_wallets SET reserved=reserved-$3::numeric
 		WHERE app_id=$1 AND id=$2 AND reserved >= $3::numeric AND balance-reserved+$3::numeric >= $4::numeric
-		RETURNING id`, []any{appID, walletID, held.String(), amount.String()}, &id); err != nil {
+		RETURNING id,merchant_id`, []any{appID, walletID, held.String(), amount.String()}, &id, &merchantID); err != nil {
 		if err == errOpenPlatformNotFound {
 			return ErrInsufficientPoints
 		}
@@ -163,7 +189,7 @@ func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *Usage
 	if err != nil {
 		return err
 	}
-	row := OpenPlatformUsage{MediaType: cmd.MediaType, ImageCount: cmd.ImageCount, Metadata: metadata, RequestID: cmd.RequestID, Model: cmd.Model, InputTokens: cmd.InputTokens, OutputTokens: cmd.OutputTokens, Points: amount.StringFixed(8)}
+	row := OpenPlatformUsage{WalletType: openPlatformWalletType(merchantID), MerchantID: merchantID, MediaType: cmd.MediaType, ImageCount: cmd.ImageCount, Metadata: metadata, RequestID: cmd.RequestID, Model: cmd.Model, InputTokens: cmd.InputTokens, OutputTokens: cmd.OutputTokens, Points: amount.StringFixed(8)}
 	err = openPlatformOne(ctx, db, `INSERT INTO open_platform_usage(app_id,wallet_id,external_user_id,request_id,model,input_tokens,output_tokens,points,media_type,image_count,metadata)
 		VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8::numeric,$9,$10,$11::jsonb) RETURNING id,external_user_id,created_at`,
 		[]any{appID, walletID, external, cmd.RequestID, cmd.Model, cmd.InputTokens, cmd.OutputTokens, amount.String(), cmd.MediaType, cmd.ImageCount, string(metadata)}, &row.ID, &row.ExternalUserID, &row.CreatedAt)
@@ -217,13 +243,23 @@ func (s *OpenPlatform) Usage(ctx context.Context, appID, id, before int64, exter
 	if len(wallets) > 0 {
 		wallet = wallets[0]
 	}
-	return openPlatformList(ctx, s.db, `SELECT id,external_user_id,request_id,model,input_tokens,output_tokens,points::text,created_at,media_type,image_count,metadata
-		FROM open_platform_usage WHERE app_id=$1 AND ($2=0 OR id=$2) AND ($3=0 OR id<$3)
+	return openPlatformList(ctx, s.db, `SELECT x.id,external_user_id,request_id,model,input_tokens,output_tokens,points::text,x.created_at,media_type,image_count,metadata,w.merchant_id
+		FROM open_platform_usage x JOIN open_platform_wallets w ON w.app_id=x.app_id AND w.id=x.wallet_id
+		WHERE x.app_id=$1 AND ($2=0 OR x.id=$2) AND ($3=0 OR x.id<$3)
 		AND ($4='' OR external_user_id=$4) AND ($5='' OR model=$5)
-		AND ($6::timestamptz IS NULL OR created_at >= $6) AND ($7::timestamptz IS NULL OR created_at < $7)
-		AND ($8=0 OR wallet_id=$8) ORDER BY id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to, wallet}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
-		return rows.Scan(&u.ID, &u.ExternalUserID, &u.RequestID, &u.Model, &u.InputTokens, &u.OutputTokens, &u.Points, &u.CreatedAt, &u.MediaType, &u.ImageCount, &u.Metadata)
+		AND ($6::timestamptz IS NULL OR x.created_at >= $6) AND ($7::timestamptz IS NULL OR x.created_at < $7)
+		AND ($8=0 OR x.wallet_id=$8) ORDER BY x.id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to, wallet}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
+		err := rows.Scan(&u.ID, &u.ExternalUserID, &u.RequestID, &u.Model, &u.InputTokens, &u.OutputTokens, &u.Points, &u.CreatedAt, &u.MediaType, &u.ImageCount, &u.Metadata, &u.MerchantID)
+		u.WalletType = openPlatformWalletType(u.MerchantID)
+		return err
 	})
+}
+
+func openPlatformWalletType(merchantID *int64) string {
+	if merchantID != nil {
+		return "merchant"
+	}
+	return "application"
 }
 
 type OpenPlatformUsageSummary struct {

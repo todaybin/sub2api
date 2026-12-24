@@ -144,6 +144,25 @@ func TestUpdateServiceCustomBuildOnlyUpdatesFromCustomRepository(t *testing.T) {
 	require.ErrorIs(t, svc.Rollback(), ErrRollbackDisabled)
 }
 
+func TestUpdateServiceSourceBuildChecksPublishedCustomRelease(t *testing.T) {
+	client := &updateServiceGitHubClientStub{releases: map[string]*GitHubRelease{
+		githubRepo:       {TagName: "v0.2.32"},
+		customGitHubRepo: {TagName: "v0.2.32-custom.1", HTMLURL: "https://github.com/todaybin/sub2api/releases/tag/v0.2.32-custom.1"},
+	}}
+	svc := NewUpdateService(&updateServiceCacheStub{}, client, "0.2.30-custom.4", "source")
+
+	info, err := svc.CheckUpdate(context.Background(), true)
+
+	require.NoError(t, err)
+	require.True(t, info.HasUpdate)
+	require.Equal(t, "0.2.32", info.LatestVersion)
+	require.True(t, info.SelfUpdateAvailable)
+	require.False(t, info.SelfUpdateEnabled)
+	require.Equal(t, "0.2.32-custom.1", info.SelfUpdateVersion)
+	require.Equal(t, "source", info.BuildType)
+	require.Equal(t, []string{githubRepo, customGitHubRepo}, client.fetchedRepos)
+}
+
 func TestUpdateServiceCustomBuildRejectsNonCustomRelease(t *testing.T) {
 	svc := NewUpdateService(
 		&updateServiceCacheStub{},

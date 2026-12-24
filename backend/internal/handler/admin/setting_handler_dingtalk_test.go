@@ -105,9 +105,9 @@ func TestSettingsPUT_DingTalk_HappyPath_InternalOnly_WithCorpID(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
-// TestSettingsPUT_DingTalk_BypassRegistration_RoundTrip 验证 bypass_registration 字段 save+load。
+// TestSettingsPUT_DingTalk_BypassRegistration_AlwaysOff 验证历史注册豁免开关始终关闭。
 // 必须用 policy=internal_only：bypass 仅在该 policy 下生效，其它 policy 写入层会 coerce 为 false。
-func TestSettingsPUT_DingTalk_BypassRegistration_RoundTrip(t *testing.T) {
+func TestSettingsPUT_DingTalk_BypassRegistration_AlwaysOff(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler, _ := newDingTalkSettingsHandler()
 
@@ -130,7 +130,7 @@ func TestSettingsPUT_DingTalk_BypassRegistration_RoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	data, ok := resp.Data.(map[string]any)
 	require.True(t, ok)
-	require.Equal(t, true, data["dingtalk_connect_bypass_registration"])
+	require.Equal(t, false, data["dingtalk_connect_bypass_registration"])
 }
 
 // TestSettingsPUT_DingTalk_Disabled_SkipsValidation 验证 disabled 时跳过 corp 校验 → 200。

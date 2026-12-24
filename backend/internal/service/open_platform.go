@@ -224,21 +224,20 @@ func (s *OpenPlatform) IssueKey(ctx context.Context, appID int64, name string, s
 			return key, errOpenPlatformInvalid
 		}
 	}
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	secret, digest, err := newOpenPlatformSecret()
+	if err != nil {
 		return key, err
 	}
-	key.Secret, key.Name, key.Scopes = "opk_"+hex.EncodeToString(raw[:]), name, scopes
-	digest := sha256.Sum256([]byte(key.Secret))
-	err := openPlatformOne(ctx, s.db, `INSERT INTO open_platform_keys(app_id,name,key_hash,scopes)
+	key.Secret, key.Name, key.Scopes = secret, name, scopes
+	err = openPlatformOne(ctx, s.db, `INSERT INTO open_platform_keys(app_id,name,key_hash,scopes)
 		SELECT id,$2,$3,$4 FROM open_platform_applications WHERE id=$1 AND status='active'
-		RETURNING id,created_at`, []any{appID, name, hex.EncodeToString(digest[:]), strings.Join(scopes, ",")}, &key.ID, &key.CreatedAt)
+		RETURNING id,created_at`, []any{appID, name, digest, strings.Join(scopes, ",")}, &key.ID, &key.CreatedAt)
 	return key, err
 }
 
 func (s *OpenPlatform) ListKeys(ctx context.Context, appID, before int64) ([]OpenPlatformKey, error) {
 	return openPlatformList(ctx, s.db, `SELECT id,name,scopes,revoked_at,created_at FROM open_platform_keys
-		WHERE app_id=$1 AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, key *OpenPlatformKey) error {
+		WHERE app_id=$1 AND merchant_id IS NULL AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, key *OpenPlatformKey) error {
 		var scopes string
 		err := rows.Scan(&key.ID, &key.Name, &scopes, &key.RevokedAt, &key.CreatedAt)
 		key.Scopes = strings.Split(scopes, ",")
@@ -249,32 +248,58 @@ func (s *OpenPlatform) ListKeys(ctx context.Context, appID, before int64) ([]Ope
 func (s *OpenPlatform) RevokeKey(ctx context.Context, appID, keyID int64) error {
 	var id int64
 	return openPlatformOne(ctx, s.db, `UPDATE open_platform_keys SET revoked_at=COALESCE(revoked_at,now())
-		WHERE id=$1 AND app_id=$2 RETURNING id`, []any{keyID, appID}, &id)
+		WHERE id=$1 AND app_id=$2 AND merchant_id IS NULL RETURNING id`, []any{keyID, appID}, &id)
+}
+
+func newOpenPlatformSecret() (string, string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", "", err
+	}
+	secret := "opk_" + hex.EncodeToString(raw[:])
+	return secret, openPlatformSecretHash(secret), nil
+}
+
+func openPlatformSecretHash(secret string) string {
+	digest := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(digest[:])
+}
+
+type openPlatformCredential struct {
+	id, appID           int64
+	merchantID, groupID *int64
+}
+
+func (s *OpenPlatform) authenticateKey(ctx context.Context, secret, scope string, allowAccountKey bool) (openPlatformCredential, error) {
+	var key openPlatformCredential
+	invalid := infraerrors.Unauthorized("OPEN_PLATFORM_KEY_INVALID", "开放平台密钥无效")
+	if !IsOpenPlatformKey(secret) {
+		return key, invalid
+	}
+	var scopes string
+	err := openPlatformOne(ctx, s.db, `SELECT k.id,k.app_id,k.merchant_id,k.group_id,k.scopes FROM open_platform_keys k
+        JOIN open_platform_applications a ON a.id=k.app_id JOIN users u ON u.id=a.owner_id
+        WHERE k.key_hash=$1 AND k.revoked_at IS NULL AND a.status='active' AND u.deleted_at IS NULL AND u.status='active'
+        AND ($2 OR k.merchant_id IS NULL)`, []any{openPlatformSecretHash(secret), allowAccountKey},
+		&key.id, &key.appID, &key.merchantID, &key.groupID, &scopes)
+	if err == errOpenPlatformNotFound {
+		return key, invalid
+	}
+	if err != nil {
+		return key, err
+	}
+	if !slices.Contains(strings.Split(scopes, ","), scope) {
+		return key, infraerrors.Forbidden("OPEN_PLATFORM_SCOPE_REQUIRED", "密钥未获得接口权限")
+	}
+	return key, nil
 }
 
 func (s *OpenPlatform) Authenticate(ctx context.Context, secret, scope string) (OpenPlatformApplication, error) {
-	var a OpenPlatformApplication
-	invalid := infraerrors.Unauthorized("OPEN_PLATFORM_KEY_INVALID", "开放平台密钥无效")
-	if len(secret) != 68 || !strings.HasPrefix(secret, "opk_") {
-		return a, invalid
-	}
-	digest := sha256.Sum256([]byte(secret))
-	var appID int64
-	var scopes string
-	err := openPlatformOne(ctx, s.db, `SELECT k.app_id,k.scopes FROM open_platform_keys k
-		JOIN open_platform_applications a ON a.id=k.app_id JOIN users u ON u.id=a.owner_id
-		WHERE k.key_hash=$1 AND k.revoked_at IS NULL AND a.status='active' AND u.deleted_at IS NULL AND u.status='active'`,
-		[]any{hex.EncodeToString(digest[:])}, &appID, &scopes)
-	if err == errOpenPlatformNotFound {
-		return a, invalid
-	}
+	key, err := s.authenticateKey(ctx, secret, scope, false)
 	if err != nil {
-		return a, err
+		return OpenPlatformApplication{}, err
 	}
-	if !slices.Contains(strings.Split(scopes, ","), scope) {
-		return a, infraerrors.Forbidden("OPEN_PLATFORM_SCOPE_REQUIRED", "密钥未获得接口权限")
-	}
-	return s.Application(ctx, appID, 0)
+	return s.Application(ctx, key.appID, 0)
 }
 
 // OpenPlatformExternalID 只解码一次并保留原始 Unicode 字符串。
@@ -328,17 +353,17 @@ func (s *OpenPlatform) BindMerchant(ctx context.Context, appID, userID int64, ex
 
 func (s *OpenPlatform) Merchants(ctx context.Context, appID, before int64) ([]OpenPlatformMerchant, error) {
 	return openPlatformList(ctx, s.db, `SELECT id,user_id,inviter_id,external_user_id,enabled FROM open_platform_merchants
-		WHERE app_id=$1 AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, m *OpenPlatformMerchant) error {
+		WHERE app_id=$1 AND account_type='linked_user' AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, m *OpenPlatformMerchant) error {
 		return rows.Scan(&m.ID, &m.UserID, &m.InviterID, &m.ExternalUserID, &m.Enabled)
 	})
 }
 
 func (s *OpenPlatform) Merchant(ctx context.Context, appID, merchantID int64, enabled *bool) (OpenPlatformMerchant, error) {
 	var m OpenPlatformMerchant
-	query := "SELECT id,user_id,inviter_id,external_user_id,enabled FROM open_platform_merchants WHERE app_id=$1 AND id=$2"
+	query := "SELECT id,user_id,inviter_id,external_user_id,enabled FROM open_platform_merchants WHERE app_id=$1 AND id=$2 AND account_type='linked_user'"
 	args := []any{appID, merchantID}
 	if enabled != nil {
-		query = "UPDATE open_platform_merchants SET enabled=$3 WHERE app_id=$1 AND id=$2 RETURNING id,user_id,inviter_id,external_user_id,enabled"
+		query = "UPDATE open_platform_merchants SET enabled=$3 WHERE app_id=$1 AND id=$2 AND account_type='linked_user' RETURNING id,user_id,inviter_id,external_user_id,enabled"
 		args = append(args, *enabled)
 	}
 	err := openPlatformOne(ctx, s.db, query, args, &m.ID, &m.UserID, &m.InviterID, &m.ExternalUserID, &m.Enabled)

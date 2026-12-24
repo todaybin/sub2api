@@ -3523,6 +3523,22 @@ func TestGatewayService_ResolveGatewayGroup_DetectsFallbackCycle(t *testing.T) {
 	require.Contains(t, err.Error(), "fallback group cycle")
 }
 
+func TestOpenPlatformAccountDoesNotUseFallbackGroup(t *testing.T) {
+	groupID, fallbackID := int64(1), int64(2)
+	svc := &GatewayService{groupRepo: &mockGroupRepoForGateway{groups: map[int64]*Group{
+		groupID:    {ID: groupID, Platform: PlatformAnthropic, Status: StatusActive, ClaudeCodeOnly: true, FallbackGroupID: &fallbackID},
+		fallbackID: {ID: fallbackID, Platform: PlatformAnthropic, Status: StatusActive},
+	}}}
+	ctx := context.Background()
+	_, resolved, err := svc.resolveGatewayGroup(ctx, &groupID)
+	require.NoError(t, err)
+	require.Equal(t, fallbackID, *resolved)
+
+	ctx = WithOpenPlatformBilling(ctx, OpenPlatformBillingScope{AccountGroupID: groupID})
+	_, _, err = svc.resolveGatewayGroup(ctx, &groupID)
+	require.ErrorIs(t, err, ErrClaudeCodeOnly)
+}
+
 func TestModelRoutingAppliesToPlatform(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

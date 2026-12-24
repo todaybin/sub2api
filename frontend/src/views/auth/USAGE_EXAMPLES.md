@@ -1,3 +1,5 @@
+> ZoomTK 版本的 /register 仅跳转至平台。下文有关本地注册的示例仅描述上游历史行为，当前版本不可用。
+
 # Authentication Views Usage Examples
 
 This document provides practical examples of how to use the authentication views in the Sub2API frontend.

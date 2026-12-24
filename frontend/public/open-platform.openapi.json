@@ -191,6 +191,105 @@
         "x-required-scope": "app:read"
       }
     },
+    "/api/v1/open-platform/account-groups": {
+      "get": {"summary": "查询可用专属积分分组", "operationId": "get__api_v1_open_platform_account_groups", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/InferenceGroup"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts": {
+      "get": {"summary": "列出第三方专用账号", "operationId": "get__api_v1_open_platform_accounts", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccount"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"},
+      "post": {"summary": "开户并可选签发密钥", "operationId": "post__api_v1_open_platform_accounts", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountCreated"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountCreateInput"}}}}, "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}": {
+      "get": {"summary": "查询第三方专用账号", "operationId": "get__api_v1_open_platform_accounts__merchant_id_", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"},
+      "patch": {"summary": "启用或停用第三方专用账号", "operationId": "patch__api_v1_open_platform_accounts__merchant_id_", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"]}}}}, "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/wallet": {
+      "get": {"summary": "查询账号钱包", "operationId": "get__api_v1_open_platform_accounts__merchant_id__wallet", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Wallet"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/ledger": {
+      "get": {"summary": "查询账号钱包流水", "operationId": "get__api_v1_open_platform_accounts__merchant_id__ledger", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/Ledger"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/allocate": {
+      "post": {"summary": "从应用总钱包划拨到账号钱包", "operationId": "post__api_v1_open_platform_accounts__merchant_id__allocate", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}, "x-required-scope": "points:transfer"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/reclaim": {
+      "post": {"summary": "从账号钱包收回到应用总钱包", "operationId": "post__api_v1_open_platform_accounts__merchant_id__reclaim", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}, "x-required-scope": "points:transfer"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/keys": {
+      "get": {"summary": "列出账号密钥", "operationId": "get__api_v1_open_platform_accounts__merchant_id__keys", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccountKey"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"},
+      "post": {"summary": "签发账号模型密钥", "operationId": "post__api_v1_open_platform_accounts__merchant_id__keys", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountKeyInput"}}}}, "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/keys/{key_id}/group": {
+      "put": {"summary": "更新账号密钥分组", "operationId": "put__api_v1_open_platform_accounts__merchant_id__keys__key_id__group", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"group_id": {"type": "integer", "format": "int64", "minimum": 1}}, "required": ["group_id"]}}}}, "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/open-platform/accounts/{merchant_id}/keys/{key_id}": {
+      "delete": {"summary": "吊销账号密钥", "operationId": "delete__api_v1_open_platform_accounts__merchant_id__keys__key_id_", "tags": ["第三方管理"], "security": [{"applicationKey": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}}, "required": ["code", "message"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "x-required-scope": "merchants:manage"}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/account-groups": {
+      "get": {"summary": "查询可用专属积分分组", "operationId": "get__api_v1_user_open_platform_applications__app_id__account_groups", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/InferenceGroup"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts": {
+      "get": {"summary": "列出第三方专用账号", "operationId": "get__api_v1_user_open_platform_applications__app_id__accounts", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccount"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "post": {"summary": "开户并可选签发密钥", "operationId": "post__api_v1_user_open_platform_applications__app_id__accounts", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountCreated"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountCreateInput"}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}": {
+      "get": {"summary": "查询第三方专用账号", "operationId": "get__api_v1_user_open_platform_applications__app_id__accounts__merchant_id_", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "patch": {"summary": "启用或停用第三方专用账号", "operationId": "patch__api_v1_user_open_platform_applications__app_id__accounts__merchant_id_", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"]}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/wallet": {
+      "get": {"summary": "查询账号钱包", "operationId": "get__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__wallet", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Wallet"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/ledger": {
+      "get": {"summary": "查询账号钱包流水", "operationId": "get__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__ledger", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/Ledger"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/allocate": {
+      "post": {"summary": "从应用总钱包划拨到账号钱包", "operationId": "post__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__allocate", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/reclaim": {
+      "post": {"summary": "从账号钱包收回到应用总钱包", "operationId": "post__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__reclaim", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/keys": {
+      "get": {"summary": "列出账号密钥", "operationId": "get__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__keys", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccountKey"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "post": {"summary": "签发账号模型密钥", "operationId": "post__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__keys", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountKeyInput"}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/keys/{key_id}/group": {
+      "put": {"summary": "更新账号密钥分组", "operationId": "put__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__keys__key_id__group", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"group_id": {"type": "integer", "format": "int64", "minimum": 1}}, "required": ["group_id"]}}}}}
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/accounts/{merchant_id}/keys/{key_id}": {
+      "delete": {"summary": "吊销账号密钥", "operationId": "delete__api_v1_user_open_platform_applications__app_id__accounts__merchant_id__keys__key_id_", "tags": ["应用所有者"], "security": [{"platformJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}}, "required": ["code", "message"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/account-groups": {
+      "get": {"summary": "查询可用专属积分分组", "operationId": "get__api_v1_admin_open_platform_applications__app_id__account_groups", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/InferenceGroup"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts": {
+      "get": {"summary": "列出第三方专用账号", "operationId": "get__api_v1_admin_open_platform_applications__app_id__accounts", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccount"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "post": {"summary": "开户并可选签发密钥", "operationId": "post__api_v1_admin_open_platform_applications__app_id__accounts", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountCreated"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountCreateInput"}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}": {
+      "get": {"summary": "查询第三方专用账号", "operationId": "get__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id_", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "patch": {"summary": "启用或停用第三方专用账号", "operationId": "patch__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id_", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccount"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"]}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/wallet": {
+      "get": {"summary": "查询账号钱包", "operationId": "get__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__wallet", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Wallet"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/ledger": {
+      "get": {"summary": "查询账号钱包流水", "operationId": "get__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__ledger", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/Ledger"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/allocate": {
+      "post": {"summary": "从应用总钱包划拨到账号钱包", "operationId": "post__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__allocate", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/reclaim": {
+      "post": {"summary": "从账号钱包收回到应用总钱包", "operationId": "post__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__reclaim", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/Transfer"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferInput"}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/keys": {
+      "get": {"summary": "列出账号密钥", "operationId": "get__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__keys", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/ExternalAccountKey"}}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "query", "name": "before", "schema": {"type": "integer", "format": "int64", "minimum": 1}}]},
+      "post": {"summary": "签发账号模型密钥", "operationId": "post__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__keys", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExternalAccountKeyInput"}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/keys/{key_id}/group": {
+      "put": {"summary": "更新账号密钥分组", "operationId": "put__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__keys__key_id__group", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}, "data": {"$ref": "#/components/schemas/ExternalAccountKey"}}, "required": ["code", "message", "data"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"group_id": {"type": "integer", "format": "int64", "minimum": 1}}, "required": ["group_id"]}}}}}
+    },
+    "/api/v1/admin/open-platform/applications/{app_id}/accounts/{merchant_id}/keys/{key_id}": {
+      "delete": {"summary": "吊销账号密钥", "operationId": "delete__api_v1_admin_open_platform_applications__app_id__accounts__merchant_id__keys__key_id_", "tags": ["管理员"], "security": [{"adminJWT": []}], "responses": {"200": {"description": "成功", "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "integer", "const": 0}, "message": {"type": "string"}}, "required": ["code", "message"]}}}}, "default": {"description": "请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}, "parameters": [{"in": "path", "name": "app_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "merchant_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"in": "path", "name": "key_id", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]}
+    },
     "/api/v1/open-platform/users": {
       "get": {
         "summary": "子商户列表",
@@ -15844,109 +15943,6 @@
         ]
       }
     },
-    "/api/v1/auth/send-verify-code": {
-      "post": {
-        "summary": "发送邮箱验证码",
-        "operationId": "post__api_v1_auth_send_verify_code",
-        "tags": [
-          "账号认证"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "成功"
-          },
-          "default": {
-            "description": "请求失败"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  },
-                  "turnstile_token": {
-                    "type": "string"
-                  },
-                  "tencent_captcha_ticket": {
-                    "type": "string"
-                  },
-                  "tencent_captcha_randstr": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "email"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/register": {
-      "post": {
-        "summary": "注册账号",
-        "operationId": "post__api_v1_auth_register",
-        "tags": [
-          "账号认证"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "成功"
-          },
-          "default": {
-            "description": "请求失败"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  },
-                  "password": {
-                    "type": "string"
-                  },
-                  "verify_code": {
-                    "type": "string"
-                  },
-                  "invitation_code": {
-                    "type": "string"
-                  },
-                  "aff_code": {
-                    "type": "string"
-                  },
-                  "turnstile_token": {
-                    "type": "string"
-                  },
-                  "tencent_captcha_ticket": {
-                    "type": "string"
-                  },
-                  "tencent_captcha_randstr": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "email",
-                  "password"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/auth/login": {
       "post": {
         "summary": "账号密码登录",
@@ -16611,7 +16607,7 @@
       "applicationKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "应用密钥，opk_ 前缀"
+        "description": "应用密钥与第三方账号模型密钥均使用 opk_ 前缀。账号模型密钥仅可用于模型接口。"
       },
       "platformJWT": {
         "type": "http",
@@ -16630,6 +16626,121 @@
       }
     },
     "schemas": {
+      "ExternalAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "external_user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "external_user_id",
+          "enabled"
+        ]
+      },
+      "ExternalAccountCreateInput": {
+        "type": "object",
+        "properties": {
+          "external_user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "api_key": {
+            "$ref": "#/components/schemas/ExternalAccountKeyInput"
+          }
+        },
+        "required": [
+          "external_user_id"
+        ]
+      },
+      "ExternalAccountCreated": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ExternalAccount"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "api_key": {
+                "$ref": "#/components/schemas/ExternalAccountKey"
+              }
+            }
+          }
+        ]
+      },
+      "ExternalAccountKeyInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "name",
+          "group_id"
+        ]
+      },
+      "ExternalAccountKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "secret": {
+            "type": "string",
+            "description": "仅首次签发返回，仅用于模型接口"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group_id",
+          "revoked_at",
+          "created_at"
+        ]
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -17192,6 +17303,18 @@
       "Usage": {
         "type": "object",
         "properties": {
+          "wallet_type": {
+            "type": "string",
+            "enum": [
+              "application",
+              "merchant"
+            ]
+          },
+          "merchant_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
           "usage_id": {
             "type": "integer",
             "format": "int64",

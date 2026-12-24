@@ -2,7 +2,7 @@
 
 ## 注册并申请应用
 
-1. 开发者在开放平台注册并登录。需要 API 接入注册时使用 `POST /api/v1/auth/register`，发送 `email`、`password`，按站点要求补充验证码或邀请参数。登录使用 `POST /api/v1/auth/login`。
+1. 开发者在 [ZoomTK 平台](https://platform.zoomtk.com/page/developer-platform.html#register) 注册并登录，再进入 Sub2API 开发控制台。Sub2API 不提供自主注册和 OAuth 自动开户。已有 Sub2API 账号可以继续使用 `POST /api/v1/auth/login` 登录。新平台账号首次登录会由受签名保护的平台集成创建个人账号。
 2. 用用户登录凭据调用 `GET /api/v1/user/open-platform/applications` 查看自己的应用，或 `POST` 同一路径申请。提交 `name`、`purpose` 和固定的钱包模式 `shared` 或 `merchant`。管理员审批后开通，也可直接创建应用。
 3. 使用用户登录凭据，通过 `GET/POST /api/v1/user/open-platform/applications/{app_id}/keys` 查询和签发应用密钥。签发提交 `name` 和 `scopes`，例如 `{"name":"商店服务端","scopes":["app:read","recharge","inference","usage:read"]}`。明文只显示一次。通过 `DELETE /api/v1/user/open-platform/applications/{app_id}/keys/{key_id}` 吊销。
 4. 应用密钥带 `app:read` 时可查询 `GET /api/v1/open-platform/inference-group`，返回绑定分组的 `id`、`name` 和 `platform`。尚未配置时 `data` 为 `null`。使用 `inference` 权限调用 `GET /v1/models`。子商户模式按模型请求规则提供已启用的子商户标识。个人 API Key 的 `GET /api/v1/groups/available` 使用用户登录凭据，用于查询个人分组。
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 平台用户登录凭据 | 用户中心及 `/api/v1/user/open-platform` | 申请并管理自己的应用，签发和吊销应用密钥，查看可绑定的直推用户 |
 | 应用密钥 | 第三方服务端 | 按密钥权限查询本应用、调用推理、创建充值订单、查账与管理子商户 |
+| 第三方专用账号密钥 | 模型客户端或服务端 | 调用应用专属积分分组的模型，消费本账号可用积分 |
 | 订单收银台票据 | 付款页面 | 查看并支付当前订单 |
 | 回调密钥 | 第三方回调接收服务端 | 验证计费事件签名 |
 
@@ -34,4 +35,4 @@ curl "$BASE_URL/v1/models" \
   -H "Authorization: Bearer $APP_KEY"
 ```
 
-子商户模式下，为适用的模型请求加上已绑定的 `X-External-User-Id`。取得模型 ID 后，从[模型调用示例](./inference.md)发起第一笔请求。通过[套餐与支付](./payment.md)给应用补充积分。
+子商户模式下，为适用的模型请求加上已绑定的 `X-External-User-Id`。如需为第三方客户开设独立账号，请按[第三方专用账号](./accounts.md)签发账号密钥。取得模型 ID 后，从[模型调用示例](./inference.md)发起第一笔请求。通过[套餐与支付](./payment.md)给应用补充积分。

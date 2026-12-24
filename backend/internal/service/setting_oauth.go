@@ -608,14 +608,7 @@ func (s *SettingService) GetDingTalkConnectOAuthConfig(ctx context.Context) (con
 	if v, ok := settings[SettingKeyDingTalkConnectInternalCorpID]; ok && strings.TrimSpace(v) != "" {
 		effective.InternalCorpID = strings.TrimSpace(v)
 	}
-	if v, ok := settings[SettingKeyDingTalkConnectBypassRegistration]; ok && strings.TrimSpace(v) != "" {
-		effective.BypassRegistration = strings.EqualFold(strings.TrimSpace(v), "true")
-	}
-	// bypass_registration 仅在 internal_only 模式下有意义；其它策略下强制 false，
-	// 以保证 OAuth callback 看到的 effective config 永远是一致状态。
-	if effective.CorpRestrictionPolicy != "internal_only" {
-		effective.BypassRegistration = false
-	}
+	effective.BypassRegistration = false
 
 	if v, ok := settings[SettingKeyDingTalkConnectSyncCorpEmail]; ok && strings.TrimSpace(v) != "" {
 		effective.SyncCorpEmail = strings.EqualFold(strings.TrimSpace(v), "true")

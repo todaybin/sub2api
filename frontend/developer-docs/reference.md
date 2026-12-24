@@ -48,7 +48,9 @@
 
 划拨示例为 `{"merchant_transfer_no":"allocate-001","points":"100"}`。分配和收回共用划拨编号空间。目标只能是路径中指定的当前应用子商户。
 
-单条用量包括 `usage_id`、`external_user_id`、`request_id`、`model`、Token 数、`media_type`、`image_count`、`metadata`、实扣 `points`、`settled_at`。语音元数据可包含实际秒数、计费秒数和起计秒数。视频元数据包含任务编号及供应商计量。
+第三方专用账号的开户、状态和账号密钥接口见[第三方专用账号](./accounts.md)及[完整接口清单](./endpoints.md#application)。
+
+单条用量包括 `usage_id`、`wallet_type`、`merchant_id`（子钱包）、`external_user_id`、`request_id`、`model`、Token 数、`media_type`、`image_count`、`metadata`、实扣 `points`、`settled_at`。语音元数据可包含实际秒数、计费秒数和起计秒数。视频元数据包含任务编号及供应商计量。
 
 ## 免登录收银台
 

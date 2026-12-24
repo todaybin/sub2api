@@ -673,7 +673,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	currentAPIKey := apiKey
 	currentSubscription := subscription
 	var fallbackGroupID *int64
-	if apiKey.Group != nil {
+	scope, _ := service.OpenPlatformBillingFromContext(c.Request.Context())
+	if apiKey.Group != nil && scope.AccountGroupID == 0 {
 		fallbackGroupID = apiKey.Group.FallbackGroupIDOnInvalidRequest
 	}
 	fallbackUsed := false

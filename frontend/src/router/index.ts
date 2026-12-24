@@ -131,6 +131,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/auth/platform/callback',
+    name: 'PlatformAuthCallback',
+    component: () => import('@/views/auth/PlatformAuthCallbackView.vue'),
+    meta: { requiresAuth: false, title: 'ZoomTK Platform Login' }
+  },
+  {
     path: '/auth/oidc/callback',
     name: 'OIDCOAuthCallback',
     component: () => import('@/views/auth/OidcCallbackView.vue'),
@@ -808,6 +814,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/dingtalk/callback',
   '/auth/dingtalk/email-completion',
   '/auth/oidc/callback',
+  '/auth/platform/callback',
   '/auth/wechat/callback',
   '/auth/wechat/payment/callback',
 ]
@@ -830,6 +837,10 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
 }
 
 router.beforeEach(async (to, _from, next) => {
+  if (to.path === '/register') {
+    window.location.replace('https://platform.zoomtk.com/page/developer-platform.html#register')
+    return next(false)
+  }
   // 开始导航加载状态
   navigationLoading.startNavigation()
 

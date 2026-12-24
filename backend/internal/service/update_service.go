@@ -167,11 +167,11 @@ func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInf
 	}
 
 	var customErr error
-	if s.isCustomBuild() {
+	if s.tracksCustomReleases() {
 		customErr = s.populateCustomUpdate(ctx, info)
 	}
 
-	allSourcesFailed := officialErr != nil && (!s.isCustomBuild() || customErr != nil)
+	allSourcesFailed := officialErr != nil && (!s.tracksCustomReleases() || customErr != nil)
 	if allSourcesFailed {
 		if cached, cacheErr := s.getFromCache(ctx); cacheErr == nil && cached != nil {
 			cached.Warning = "Using cached data: " + joinUpdateErrors(officialErr, customErr)
@@ -827,10 +827,10 @@ func (s *UpdateService) getFromCache(ctx context.Context) (*UpdateInfo, error) {
 	if time.Now().Unix()-cached.Timestamp > updateCacheTTL {
 		return nil, fmt.Errorf("cache expired")
 	}
-	if s.isCustomBuild() && cached.SelfUpdateVersion == "" {
+	if s.tracksCustomReleases() && cached.SelfUpdateVersion == "" {
 		return nil, fmt.Errorf("cached custom update data is incomplete")
 	}
-	if s.isCustomBuild() {
+	if s.tracksCustomReleases() {
 		if _, ok := parseCustomVersion(cached.SelfUpdateVersion); !ok {
 			return nil, fmt.Errorf("cached custom update data has invalid version")
 		}
@@ -871,6 +871,14 @@ func (s *UpdateService) rollbackEnabled() bool {
 
 func (s *UpdateService) isCustomBuild() bool {
 	return strings.EqualFold(strings.TrimSpace(s.buildType), "custom")
+}
+
+func (s *UpdateService) tracksCustomReleases() bool {
+	if s.isCustomBuild() {
+		return true
+	}
+	_, ok := parseCustomVersion(s.currentVersion)
+	return ok
 }
 
 func (s *UpdateService) saveToCache(ctx context.Context, info *UpdateInfo) {

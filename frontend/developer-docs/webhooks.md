@@ -6,6 +6,8 @@
 
 每个事件包括 `event_id`、`event_type`、`app_id`、`created_at`、`data`。类型包括 `usage.settled`、`recharge.credited`、`recharge.refunded`。
 
+新生成的 `usage.settled` 事件在 `data.wallet_type` 中标记扣款钱包。`merchant` 类型同时返回 `data.merchant_id` 和原始 `data.external_user_id`，用于识别直推子商户或第三方专用账号。`application` 类型对应总钱包；历史事件可能没有这些新增字段。
+
 ## 验证签名
 
 签名头为 `X-Webhook-Timestamp` 和 `X-Webhook-Signature`。签名内容为时间戳字符串加 `.` 再加原始请求正文，使用回调密钥计算 HMAC-SHA256，输出十六进制。验签须使用原始字节，并检查时间戳时效，使用标准库的恒定时间比较函数。重试时事件编号保持一致，投递时间戳和签名重新生成。

@@ -764,9 +764,12 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	// 判断计费模式
 	isSubscriptionMode := group != nil && group.IsSubscriptionType() && subscription != nil
 
-	if _, ok := OpenPlatformBillingFromContext(ctx); ok {
+	if scope, ok := OpenPlatformBillingFromContext(ctx); ok {
 		if isSubscriptionMode || group == nil || !group.AllowPointsBilling {
 			return ErrPointsBillingDisabled
+		}
+		if scope.AccountGroupID != 0 && (group.ID != scope.AccountGroupID || !group.IsExclusive || group.IsSubscriptionType()) {
+			return ErrGroupNotAllowed
 		}
 	} else if isSubscriptionMode {
 		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil {

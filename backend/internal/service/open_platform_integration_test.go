@@ -4,6 +4,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -24,11 +25,15 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/service/speech"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -78,8 +83,11 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 	require.NoError(t, repository.ApplyMigrations(ctx, db))
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	hub := service.NewOpenPlatform(client)
-	owner, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
+	owner, err := client.User.Create().SetExternalID("workmesh:test:personal:workmesh:user:42").SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
 	require.NoError(t, err)
+	require.NoError(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:42"))
+	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:43"))
+	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:team:workmesh:user:42"))
 	child, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
 	require.NoError(t, err)
 	outsider, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
@@ -719,6 +727,192 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Equal(t, "usage", records[0].Source)
 		require.Equal(t, "rebate-overdraft", records[0].UsageRequestID)
 
+	})
+
+	t.Run("第三方账号的专属积分分组与钱包", func(t *testing.T) {
+		shared, err := hub.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner.ID, Name: "共享钱包", Mode: "shared"}, true)
+		require.NoError(t, err)
+		appKey, err := hub.IssueKey(ctx, other.ID, "服务端", []string{"inference", "merchants:manage"})
+		require.NoError(t, err)
+
+		public, err := client.Group.Create().SetName("公开积分组").SetPlatform("openai").SetAllowPointsBilling(true).SetPointsPerUsd(100).Save(ctx)
+		require.NoError(t, err)
+		group, err := client.Group.Create().SetName("专属积分组").SetPlatform("openai").SetIsExclusive(true).SetAllowPointsBilling(true).SetPointsPerUsd(100).Save(ctx)
+		require.NoError(t, err)
+		require.Error(t, hub.SetInferenceGroup(ctx, other.ID, group.ID))
+		_, err = db.ExecContext(ctx, "INSERT INTO user_allowed_groups(user_id,group_id) VALUES($1,$2)", owner.ID, group.ID)
+		require.NoError(t, err)
+		require.NoError(t, hub.SetInferenceGroup(ctx, shared.ID, public.ID))
+		sharedKey, err := hub.IssueKey(ctx, shared.ID, "共享模式密钥", []string{"inference"})
+		require.NoError(t, err)
+		_, sharedScope, err := hub.InferenceIdentity(ctx, sharedKey.Secret, external)
+		require.NoError(t, err)
+		sharedWallet, err := hub.Wallet(ctx, shared.ID, 0)
+		require.NoError(t, err)
+		require.Equal(t, sharedWallet.ID, sharedScope.WalletID)
+		require.Equal(t, external, sharedScope.ExternalUserID)
+
+		input := service.OpenPlatformAccountInput{ExternalUserID: external}
+		_, err = hub.CreateAccount(ctx, shared.ID, input)
+		require.Error(t, err)
+		_, err = hub.CreateAccount(ctx, app.ID, input)
+		require.Error(t, err)
+		require.NoError(t, hub.SetInferenceGroup(ctx, other.ID, public.ID))
+		groups, err := hub.AccountGroups(ctx, other.ID)
+		require.NoError(t, err)
+		require.Empty(t, groups)
+		input.APIKey = &service.OpenPlatformAccountKeyInput{Name: "客户端", GroupID: public.ID}
+		_, err = hub.CreateAccount(ctx, other.ID, input)
+		require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+		rows, err := hub.Accounts(ctx, other.ID, 0)
+		require.NoError(t, err)
+		require.Empty(t, rows)
+
+		require.NoError(t, hub.SetInferenceGroup(ctx, other.ID, group.ID))
+		groups, err = hub.AccountGroups(ctx, other.ID)
+		require.NoError(t, err)
+		require.Len(t, groups, 1)
+		require.Equal(t, group.ID, groups[0].ID)
+		input.APIKey.GroupID = group.ID
+		userCount, err := client.User.Query().Count(ctx)
+		require.NoError(t, err)
+		previousMode := gin.Mode()
+		gin.SetMode(gin.TestMode)
+		t.Cleanup(func() { gin.SetMode(previousMode) })
+		router := gin.New()
+		pass := func(c *gin.Context) { c.Next() }
+		payment := service.NewPaymentService(client, nil, nil, nil, nil, nil, nil, nil, nil)
+		handler.NewPaymentHandler(payment, nil).RegisterOpenPlatform(router.Group("/api/v1"), pass, pass, pass, pass, pass, pass, pass, pass)
+		cfg := &config.Config{RunMode: config.RunModeStandard}
+		keysService := service.NewAPIKeyService(repository.NewAPIKeyRepository(client, db), nil, nil, nil, nil, nil, cfg)
+		gateway := middleware.WithOpenPlatformGateway(middleware.NewAPIKeyAuthMiddleware(keysService, nil, cfg), hub, keysService, nil, cfg)
+		router.GET("/v1/models", gin.HandlerFunc(gateway), func(c *gin.Context) {
+			actual, ok := service.OpenPlatformBillingFromContext(c.Request.Context())
+			require.True(t, ok)
+			require.Equal(t, group.ID, actual.AccountGroupID)
+			c.Status(http.StatusOK)
+		})
+		request := func(method, path, secret string, body []byte) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+secret)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+		body, err := json.Marshal(input)
+		require.NoError(t, err)
+		rec := request(http.MethodPost, "/api/v1/open-platform/accounts", appKey.Secret, body)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		var response struct {
+			Data service.OpenPlatformAccountCreated
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		created := response.Data
+		require.NotNil(t, created.APIKey)
+		rec = request(http.MethodGet, "/v1/models", created.APIKey.Secret, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		rec = request(http.MethodGet, "/api/v1/open-platform/accounts", created.APIKey.Secret, nil)
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+
+		require.NotEmpty(t, created.APIKey.Secret)
+		repeated, err := hub.CreateAccount(ctx, other.ID, input)
+		require.NoError(t, err)
+		require.Equal(t, created.ID, repeated.ID)
+		require.Equal(t, created.APIKey.ID, repeated.APIKey.ID)
+		require.Empty(t, repeated.APIKey.Secret)
+		afterCount, err := client.User.Query().Count(ctx)
+		require.NoError(t, err)
+		require.Equal(t, userCount, afterCount)
+		_, err = hub.Authenticate(ctx, created.APIKey.Secret, "inference")
+		require.Error(t, err)
+		_, _, err = hub.InferenceIdentity(ctx, appKey.Secret, external)
+		require.Error(t, err)
+		_, _, err = hub.InferenceIdentity(ctx, created.APIKey.Secret, "其他账号")
+		require.Error(t, err)
+		keys, err := hub.ListKeys(ctx, other.ID, 0)
+		require.NoError(t, err)
+		require.Len(t, keys, 1)
+		require.Error(t, hub.RevokeKey(ctx, other.ID, created.APIKey.ID))
+		require.Error(t, hub.RevokeAccountKey(ctx, app.ID, created.ID, created.APIKey.ID))
+		_, err = hub.Account(ctx, app.ID, created.ID)
+		require.Error(t, err)
+		_, err = hub.UpdateAccountKeyGroup(ctx, other.ID, created.ID, created.APIKey.ID, public.ID)
+		require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+
+		keyID, scope, err := hub.InferenceIdentity(ctx, created.APIKey.Secret, "")
+		require.NoError(t, err)
+		require.Equal(t, group.ID, scope.AccountGroupID)
+		require.Equal(t, external, scope.ExternalUserID)
+		accountWallet, err := hub.Wallet(ctx, other.ID, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, accountWallet.ID, scope.WalletID)
+		_, err = hub.Transfer(ctx, app.ID, created.ID, "allocate", "cross-external", "1")
+		require.Error(t, err)
+		_, err = hub.Transfer(ctx, other.ID, created.ID, "allocate", "external-balance", "30")
+		require.Error(t, err)
+		_, err = db.ExecContext(ctx, "UPDATE open_platform_wallets SET balance=50 WHERE app_id=$1 AND merchant_id IS NULL", other.ID)
+		require.NoError(t, err)
+		first, err := hub.Transfer(ctx, other.ID, created.ID, "allocate", "external-balance", "30")
+		require.NoError(t, err)
+		replay, err := hub.Transfer(ctx, other.ID, created.ID, "allocate", "external-balance", "30")
+		require.NoError(t, err)
+		require.Equal(t, first, replay)
+		require.Equal(t, "20.00000000", first.Total.Balance)
+
+		appCtx := service.WithOpenPlatformBilling(ctx, scope)
+		billing := repository.NewUsageBillingRepository(client, db)
+		points := repository.NewUserRepository(client, db).(service.PointsRepository)
+		rate, err := points.ReservePoints(appCtx, "third-party-hold", owner.ID, keyID, group.ID, 0.1)
+		require.NoError(t, err)
+		_, err = billing.Apply(appCtx, &service.UsageBillingCommand{
+			RequestID: "external-usage", Model: "test", APIKeyID: keyID, UserID: owner.ID, BillingType: service.BillingTypePoints,
+			PointsReservationID: "third-party-hold", PointsGroupID: group.ID, PointsPerUSD: rate, PointsCostUSD: 0.05,
+		})
+		require.NoError(t, err)
+		accountWallet, err = hub.Wallet(ctx, other.ID, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, "25.00000000", accountWallet.Available)
+		ledger, err := hub.Usage(ctx, other.ID, 0, 0, external, "test", nil, nil, scope.WalletID)
+		require.NoError(t, err)
+		require.Len(t, ledger, 1)
+		require.Equal(t, "merchant", ledger[0].WalletType)
+		require.Equal(t, created.ID, *ledger[0].MerchantID)
+		events, err := hub.Events(ctx, other.ID, 0)
+		require.NoError(t, err)
+		require.Len(t, events, 1)
+		var event service.OpenPlatformUsage
+		require.NoError(t, json.Unmarshal(events[0].Data, &event))
+		require.Equal(t, ledger[0], event)
+
+		speechStore := billing.(service.SpeechStore)
+		session := &service.SpeechSessionRecord{ID: "external-speech", RequestID: "external-speech", TicketHash: "external-ticket",
+			APIKeyID: keyID, UserID: owner.ID, GroupID: group.ID, Model: speech.Model{Kind: "asr"},
+			ExpiresAt: time.Now().Add(time.Minute), OpenPlatform: &scope}
+		require.NoError(t, speechStore.CreateSpeechSession(ctx, session))
+		_, err = speechStore.GetSpeechSession(appCtx, session.ID, keyID)
+		require.NoError(t, err)
+		_, err = hub.SetAccountEnabled(ctx, other.ID, created.ID, false)
+		require.NoError(t, err)
+		_, _, err = hub.InferenceIdentity(ctx, created.APIKey.Secret, "")
+		require.Error(t, err)
+		_, err = speechStore.GetSpeechSession(appCtx, session.ID, keyID)
+		require.Error(t, err)
+		_, err = hub.SetAccountEnabled(ctx, other.ID, created.ID, true)
+		require.NoError(t, err)
+		_, err = client.Group.UpdateOneID(group.ID).SetAllowPointsBilling(false).Save(ctx)
+		require.NoError(t, err)
+		_, _, err = hub.InferenceIdentity(ctx, created.APIKey.Secret, "")
+		require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+		_, err = client.Group.UpdateOneID(group.ID).SetAllowPointsBilling(true).Save(ctx)
+		require.NoError(t, err)
+		require.NoError(t, hub.RevokeAccountKey(ctx, other.ID, created.ID, created.APIKey.ID))
+		_, _, err = hub.InferenceIdentity(ctx, created.APIKey.Secret, "")
+		require.Error(t, err)
+		summary, err := hub.UsageSummary(ctx, other.ID, external, "", nil, nil, scope.WalletID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, summary.Requests)
 	})
 
 	t.Run("审核及密钥撤销", func(t *testing.T) {
