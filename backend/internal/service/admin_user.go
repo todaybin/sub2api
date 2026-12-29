@@ -225,6 +225,10 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		return nil, err
 	}
 
+	// 预开账号必须通过中心回执激活，管理接口禁止提前启用或提升角色。
+	if user.Status == preprovisionedUserStatus && (input.Status == StatusActive || (input.Role != "" && input.Role != RoleUser)) {
+		return nil, infraerrors.Conflict("UCENTER_ACCOUNT_PENDING", ErrIdentityPending.Error())
+	}
 	// Protect admin users: cannot disable admin accounts
 	if user.Role == "admin" && input.Status == "disabled" {
 		return nil, infraerrors.BadRequest("ADMIN_DISABLE_FORBIDDEN", "cannot disable admin user; change the role to user first")

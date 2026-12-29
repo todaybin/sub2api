@@ -319,6 +319,9 @@ func (h *UserHandler) Create(c *gin.Context) {
 
 	if integration, ok := bindingTarget.(*integrationCreateUserRequest); ok {
 		req = CreateUserRequest(*integration)
+		if requireCentralLogin(c, req.ExternalID) {
+			return
+		}
 		req.Role = service.RoleUser
 	}
 

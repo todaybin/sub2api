@@ -88,6 +88,8 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 	require.NoError(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:42"))
 	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:43"))
 	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:team:workmesh:user:42"))
+	t.Run("ucenter", func(t *testing.T) { testUCenterGrant(t, ctx, client, hub, owner.ID) })
+	t.Run("ucenter_preprovision", func(t *testing.T) { testUCenterPreprovision(t, ctx, client, hub) })
 	child, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
 	require.NoError(t, err)
 	outsider, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)

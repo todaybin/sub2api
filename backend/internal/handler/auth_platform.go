@@ -17,12 +17,14 @@ import (
 	"time"
 )
 
-const platformIssuer = "https://platform.zoomtk.com/api/workmesh/portal"
+const platformOrigin = "https://platform.zoomtk.com"
+const platformIssuer = platformOrigin + "/oauth"
+const platformAPI = platformOrigin + "/oauth"
 const platformCallback = "https://ai.zoomtk.com/auth/platform/callback"
 const platformCookie = "__Host-zoomtk-platform"
 
 func platformConfig() config.OIDCConnectConfig {
-	return config.OIDCConnectConfig{ClientID: "sub2api", IssuerURL: platformIssuer, AuthorizeURL: platformIssuer + "/authorize", TokenURL: platformIssuer + "/token", JWKSURL: platformIssuer + "/jwks", TokenAuthMethod: "none", AllowedSigningAlgs: "RS256", Scopes: "openid profile"}
+	return config.OIDCConnectConfig{ClientID: "sub2api", IssuerURL: platformIssuer, AuthorizeURL: platformAPI + "/authorize", TokenURL: platformAPI + "/token", JWKSURL: platformAPI + "/jwks", TokenAuthMethod: "none", AllowedSigningAlgs: "RS256", Scopes: "openid profile"}
 }
 
 type platformSession struct{ Verifier, Nonce string }
@@ -101,6 +103,12 @@ func (h *AuthHandler) PlatformComplete(cache *redis.Client) gin.HandlerFunc {
 		}
 		if claims.ExpiresAt.Time.Sub(claims.IssuedAt.Time) > 5*time.Minute {
 			fail()
+			return
+		}
+		if unifiedEnabled() {
+			if !beginUCenter(c, cache, claims.Subject) {
+				fail()
+			}
 			return
 		}
 		id, external, ok := platformSubject(claims.Subject)

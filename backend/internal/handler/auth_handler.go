@@ -124,6 +124,10 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
 	if err != nil {
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
+		if service.UCSession(c.Request.Context()) != "" {
+			response.InternalError(c, "统一登录暂不可用")
+			return
+		}
 		// 回退到只返回Access Token
 		token, tokenErr := authService.GenerateToken(c.Request.Context(), user)
 		if tokenErr != nil {
@@ -296,6 +300,9 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 		return
 	}
 
+	if session.UCFamily != "" {
+		c.Request = c.Request.WithContext(service.WithUCSession(c.Request.Context(), session.UCFamily))
+	}
 	slog.Debug("login_2fa_session_found",
 		"user_id", session.UserID,
 		"email", session.Email)

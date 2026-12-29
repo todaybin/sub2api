@@ -119,6 +119,9 @@ func (h *ProvisioningHandler) Create(c *gin.Context) {
 	}
 	if integration, ok := bindingTarget.(*integrationProvisionUserRequest); ok {
 		req = ProvisionUserRequest(*integration)
+		if requireCentralLogin(c, req.ExternalID) {
+			return
+		}
 	}
 	if !isIntegrationRequest(c) && !validProvisionExternalID(req.ExternalID) {
 		response.BadRequest(c, "Invalid external_id")

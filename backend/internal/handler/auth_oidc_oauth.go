@@ -76,6 +76,11 @@ func (e *oidcTokenExchangeError) Error() string {
 }
 
 type oidcIDTokenClaims struct {
+	GlobalUID         string `json:"global_uid,omitempty"`
+	AccountNo         string `json:"account_no,omitempty"`
+	UCGrant           string `json:"ucenter_grant,omitempty"`
+	UCSession         string `json:"sid,omitempty"`
+	UCMode            string `json:"ucenter_mode,omitempty"`
 	Email             string `json:"email,omitempty"`
 	EmailVerified     *bool  `json:"email_verified,omitempty"`
 	PreferredUsername string `json:"preferred_username,omitempty"`
@@ -124,6 +129,15 @@ func (h *AuthHandler) OIDCOAuthStart(c *gin.Context) {
 		return
 	}
 
+	if strings.TrimRight(strings.TrimSpace(cfg.IssuerURL), "/") == ucIssuer {
+		if strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/bind/start") {
+			response.BadRequest(c, "请通过统一账号登录入口完成账号关联")
+			return
+		}
+		// UCenter 的托管认证接续共用的本地账号关联流程。
+		respondOAuthStart(c, "/api/v1/auth/ucenter/start")
+		return
+	}
 	state, err := oauth.GenerateState()
 	if err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("OAUTH_STATE_GEN_FAILED", "failed to generate oauth state").WithCause(err))
@@ -200,6 +214,10 @@ func (h *AuthHandler) OIDCOAuthStart(c *gin.Context) {
 // GET /api/v1/auth/oauth/oidc/callback?code=...&state=...
 func (h *AuthHandler) OIDCOAuthCallback(c *gin.Context) {
 	cfg, cfgErr := h.getOIDCOAuthConfig(c.Request.Context())
+	if cfgErr == nil && strings.TrimRight(strings.TrimSpace(cfg.IssuerURL), "/") == ucIssuer {
+		response.Error(c, http.StatusBadRequest, "请从统一账号登录入口重新授权")
+		return
+	}
 	if cfgErr != nil {
 		response.ErrorFrom(c, cfgErr)
 		return

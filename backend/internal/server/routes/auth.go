@@ -32,6 +32,9 @@ func RegisterAuthRoutes(
 	auth.Use(gin.HandlerFunc(auditLog))
 	{
 		// 注册/登录/2FA/验证码发送均属于高风险入口，增加服务端兜底限流（Redis 故障时 fail-close）
+		auth.GET("/ucenter/start", rateLimiter.LimitWithOptions("ucenter-start", 30, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}), h.UCenterStart(redisClient))
+		auth.POST("/ucenter/complete", rateLimiter.LimitWithOptions("ucenter-complete", 30, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}), h.UCenterComplete(redisClient))
+		v1.POST("/auth/ucenter/revoked", rateLimiter.LimitWithOptions("ucenter-revoked", 120, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}), h.UCenterRevoked)
 		auth.GET("/platform/start", rateLimiter.LimitWithOptions("platform-start", 30, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}), h.Auth.PlatformStart(redisClient))
 		auth.POST("/platform/complete", rateLimiter.LimitWithOptions("platform-complete", 30, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}), h.Auth.PlatformComplete(redisClient))
 		auth.POST("/register", rateLimiter.LimitWithOptions("auth-register", 5, time.Minute, middleware.RateLimitOptions{

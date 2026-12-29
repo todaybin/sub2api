@@ -45,6 +45,13 @@ func TestPortalRegistrationAndSSO(t *testing.T) {
 	require.True(t, cookie.HttpOnly && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode)
 	u, e := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, e)
+	const issuer = "https://platform.zoomtk.com/oauth"
+	const api = "https://platform.zoomtk.com/oauth"
+	cfg := platformConfig()
+	require.Equal(t, issuer, cfg.IssuerURL)
+	require.Equal(t, api+"/token", cfg.TokenURL)
+	require.Equal(t, api+"/jwks", cfg.JWKSURL)
+	require.Equal(t, api+"/authorize", u.Scheme+"://"+u.Host+u.Path)
 	q := u.Query()
 	require.Equal(t, "S256", q.Get("code_challenge_method"))
 	require.Equal(t, platformCallback, q.Get("redirect_uri"))

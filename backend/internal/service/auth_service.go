@@ -1409,6 +1409,9 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 	}
 
 	if claims, ok := token.Claims.(*JWTClaims); ok && token.Valid {
+		if !s.checkUCSession(claims.UserID, claims.SessionID) {
+			return nil, ErrTokenRevoked
+		}
 		return claims, nil
 	}
 
@@ -1540,6 +1543,12 @@ func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (
 		}
 	}
 
+	if strings.HasPrefix(claims.SessionID, "uc") {
+		if !s.checkUCSession(user.ID, claims.SessionID) {
+			return "", ErrTokenRevoked
+		}
+		return s.generateAccessToken(user, claims.SessionID, sessionBindingHashFromContext(ctx))
+	}
 	// 生成新token
 	return s.GenerateToken(ctx, user)
 }
@@ -1721,6 +1730,12 @@ func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyI
 		return nil, errors.New("refresh token cache not configured")
 	}
 
+	if familyID == "" {
+		familyID = UCSession(ctx)
+	}
+	if !s.checkUCSession(user.ID, familyID) {
+		return nil, ErrTokenRevoked
+	}
 	// 提前确定家族ID：作为 access token 的会话ID（sid），保证同一会话的
 	// access/refresh token 可以互相关联（单会话撤销、step-up 授权绑定）。
 	if familyID == "" {

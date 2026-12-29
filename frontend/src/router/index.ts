@@ -131,6 +131,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/auth/ucenter/callback',
+    name: 'UCenterAuthCallback',
+    component: () => import('@/views/auth/PlatformAuthCallbackView.vue'),
+    meta: { requiresAuth: false, title: 'ZoomTK 统一账号' }
+  },
+  {
     path: '/auth/platform/callback',
     name: 'PlatformAuthCallback',
     component: () => import('@/views/auth/PlatformAuthCallbackView.vue'),
@@ -815,6 +821,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/dingtalk/email-completion',
   '/auth/oidc/callback',
   '/auth/platform/callback',
+  '/auth/ucenter/callback',
   '/auth/wechat/callback',
   '/auth/wechat/payment/callback',
 ]

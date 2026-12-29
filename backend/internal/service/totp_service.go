@@ -62,6 +62,7 @@ type TotpSetupSession struct {
 
 // TotpLoginSession represents a pending 2FA login session
 type TotpLoginSession struct {
+	UCFamily         string `json:"uc_family,omitempty"`
 	UserID           int64
 	Email            string
 	TokenExpiry      time.Time
@@ -453,6 +454,7 @@ func (s *TotpService) createLoginSession(
 	}
 
 	session := &TotpLoginSession{
+		UCFamily:         UCSession(ctx),
 		UserID:           userID,
 		Email:            email,
 		TokenExpiry:      time.Now().Add(totpLoginTTL),

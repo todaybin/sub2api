@@ -81,6 +81,7 @@ func RegisterPaymentRoutes(
 		panelRateLimiter.Global(), publicRateLimiter.Limit("open-platform-checkout", publicOrderVerifyRateLimit, publicOrderVerifyRateLimitWindow),
 		publicRateLimiter.Limit("open-platform-api", 600, time.Minute))
 
+	paymentHandler.RegisterShopOAuth(v1, redisClient, gin.HandlerFunc(jwtAuth), middleware.BackendModeUserGuard(settingService), gin.HandlerFunc(auditLog), publicRateLimiter.Limit("shop-oauth", 120, time.Minute))
 	// --- Webhook endpoints (no auth) ---
 	webhook := v1.Group("/payment/webhook")
 	{
