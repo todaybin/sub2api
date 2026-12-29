@@ -19,7 +19,7 @@ import (
 
 const platformOrigin = "https://platform.zoomtk.com"
 const platformIssuer = platformOrigin + "/oauth"
-const platformAPI = platformOrigin + "/oauth"
+const platformAPI = platformOrigin + "/openapi/v2"
 const platformCallback = "https://ai.zoomtk.com/auth/platform/callback"
 const platformCookie = "__Host-zoomtk-platform"
 

@@ -46,7 +46,7 @@ func TestPortalRegistrationAndSSO(t *testing.T) {
 	u, e := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, e)
 	const issuer = "https://platform.zoomtk.com/oauth"
-	const api = "https://platform.zoomtk.com/oauth"
+	const api = "https://platform.zoomtk.com/openapi/v2"
 	cfg := platformConfig()
 	require.Equal(t, issuer, cfg.IssuerURL)
 	require.Equal(t, api+"/token", cfg.TokenURL)
