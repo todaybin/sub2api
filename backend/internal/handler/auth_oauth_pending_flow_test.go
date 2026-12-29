@@ -1077,7 +1077,31 @@ func TestExchangePendingOAuthCompletionInvitationRequiredFalseFalsePersistsDecis
 	require.Nil(t, storedSession.ConsumedAt)
 }
 
-func TestCreateOIDCOAuthAccountCreatesUserBindsIdentityAndConsumesSession(t *testing.T) {
+// 第三方回调不能创建账号或建立新身份。
+func requireNoOAuthSignup(t *testing.T, client *dbent.Client) {
+	t.Helper()
+	require.Zero(t, client.User.Query().CountX(t.Context()))
+	require.Zero(t, client.AuthIdentity.Query().CountX(t.Context()))
+}
+
+func requireRegistrationForbidden(t *testing.T, recorder *httptest.ResponseRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	require.Equal(t, "REGISTRATION_DISABLED", decodeJSONBody(t, recorder)["reason"])
+	require.NotContains(t, recorder.Body.String(), "access_token")
+	require.NotContains(t, recorder.Body.String(), "refresh_token")
+}
+
+func requireDisabledOAuthRegistration(t *testing.T, client *dbent.Client, recorder *httptest.ResponseRecorder, session *dbent.PendingAuthSession) {
+	t.Helper()
+	requireRegistrationForbidden(t, recorder)
+	requireNoOAuthSignup(t, client)
+	stored := client.PendingAuthSession.GetX(t.Context(), session.ID)
+	require.Nil(t, stored.ConsumedAt)
+	require.Nil(t, stored.TargetUserID)
+}
+
+func TestCreateOIDCOAuthAccountRejectsVerifiedNewUser(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandlerWithEmailVerification(t, false, "fresh@example.com", "246810")
 	ctx := context.Background()
 
@@ -1109,34 +1133,10 @@ func TestCreateOIDCOAuthAccountCreatesUserBindsIdentityAndConsumesSession(t *tes
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
-	require.NotEmpty(t, payload["access_token"])
-	require.NotEmpty(t, payload["refresh_token"])
-	require.Equal(t, "Bearer", payload["token_type"])
-
-	createdUser, err := client.User.Query().Where(dbuser.EmailEQ("fresh@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, service.StatusActive, createdUser.Status)
-
-	identity, err := client.AuthIdentity.Query().
-		Where(
-			authidentity.ProviderTypeEQ("oidc"),
-			authidentity.ProviderKeyEQ("https://issuer.example"),
-			authidentity.ProviderSubjectEQ("oidc-create-123"),
-		).
-		Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, createdUser.ID, identity.UserID)
-
-	storedSession, err := client.PendingAuthSession.Get(ctx, session.ID)
-	require.NoError(t, err)
-	require.NotNil(t, storedSession.ConsumedAt)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
 }
 
-func TestCreateOIDCOAuthAccountAppliesPromoCodeFromPendingSession(t *testing.T) {
+func TestCreateOIDCOAuthAccountRejectsPendingPromoCode(t *testing.T) {
 	promoRepo := newOAuthPendingFlowPromoRepoStub("WELCOME2024", 25)
 	emailCache := &oauthPendingFlowEmailCacheStub{
 		verificationCodes: map[string]*service.VerificationCodeData{
@@ -1181,16 +1181,12 @@ func TestCreateOIDCOAuthAccountAppliesPromoCodeFromPendingSession(t *testing.T) 
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
-	require.Equal(t, []string{"WELCOME2024"}, promoRepo.applyCalls)
-	createdUser, err := client.User.Query().Where(dbuser.EmailEQ("promo@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 25.0, createdUser.Balance)
-	require.Len(t, promoRepo.usages, 1)
-	require.Equal(t, createdUser.ID, promoRepo.usages[0].UserID)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
+	require.Empty(t, promoRepo.applyCalls)
+	require.Empty(t, promoRepo.usages)
 }
 
-func TestCreateOIDCOAuthAccountWithoutPromoCodeDoesNotApplyPromo(t *testing.T) {
+func TestCreateOIDCOAuthAccountRejectsSignupWithoutPromoCode(t *testing.T) {
 	promoRepo := newOAuthPendingFlowPromoRepoStub("WELCOME2024", 25)
 	emailCache := &oauthPendingFlowEmailCacheStub{
 		verificationCodes: map[string]*service.VerificationCodeData{
@@ -1234,14 +1230,12 @@ func TestCreateOIDCOAuthAccountWithoutPromoCodeDoesNotApplyPromo(t *testing.T) {
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
 	require.Empty(t, promoRepo.applyCalls)
-	createdUser, err := client.User.Query().Where(dbuser.EmailEQ("no-promo@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Zero(t, createdUser.Balance)
+	require.Empty(t, promoRepo.usages)
 }
 
-func TestCreateOIDCOAuthAccountDoesNotApplyPromoWhenDisabled(t *testing.T) {
+func TestCreateOIDCOAuthAccountRejectsSignupWithPromoDisabled(t *testing.T) {
 	promoRepo := newOAuthPendingFlowPromoRepoStub("WELCOME2024", 25)
 	emailCache := &oauthPendingFlowEmailCacheStub{
 		verificationCodes: map[string]*service.VerificationCodeData{
@@ -1286,11 +1280,9 @@ func TestCreateOIDCOAuthAccountDoesNotApplyPromoWhenDisabled(t *testing.T) {
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
 	require.Empty(t, promoRepo.applyCalls)
-	createdUser, err := client.User.Query().Where(dbuser.EmailEQ("promo-disabled@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Zero(t, createdUser.Balance)
+	require.Empty(t, promoRepo.usages)
 }
 
 func TestOAuthExistingUserLoginDoesNotApplyPromoCode(t *testing.T) {
@@ -1512,17 +1504,11 @@ func TestCreateOIDCOAuthAccountRejectsSecondEmailOutsideRegistrationSuffixWhitel
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	payload := decodeJSONBody(t, recorder)
-	require.Equal(t, "EMAIL_DOMAIN_REGISTRATION_LIMIT", payload["reason"])
-
-	count, err := client.User.Query().Where(dbuser.EmailEQ("foo@gmail.com")).Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, count)
+	requireRegistrationForbidden(t, recorder)
+	require.Zero(t, client.User.Query().Where(dbuser.EmailEQ("foo@gmail.com")).CountX(ctx))
 }
 
-// 域名限量注册开关默认关闭：白名单外域名保持 PR5423 之前的严格拒绝语义，
-// 即使该域名下还没有任何账户也不放行。
+// 无论域名限额是否启用，均先拒绝第三方开户。
 func TestCreateOIDCOAuthAccountRejectsEmailOutsideWhitelistWhenQuotaDisabled(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
 		emailVerifyEnabled: true,
@@ -1566,13 +1552,8 @@ func TestCreateOIDCOAuthAccountRejectsEmailOutsideWhitelistWhenQuotaDisabled(t *
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	payload := decodeJSONBody(t, recorder)
-	require.Equal(t, "EMAIL_SUFFIX_NOT_ALLOWED", payload["reason"])
-
-	count, err := client.User.Query().Where(dbuser.EmailEQ("foo@gmail.com")).Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, count)
+	requireRegistrationForbidden(t, recorder)
+	require.Zero(t, client.User.Query().Where(dbuser.EmailEQ("foo@gmail.com")).CountX(ctx))
 }
 
 func TestSendPendingOAuthVerifyCodeExistingEmailReturnsBindLoginState(t *testing.T) {
@@ -1706,7 +1687,7 @@ func TestLogoutClearsPendingOAuthAndBindCookies(t *testing.T) {
 	require.Equal(t, -1, findCookie(recorder.Result().Cookies(), oauthBindAccessTokenCookieName).MaxAge)
 }
 
-func TestCreateOIDCOAuthAccountRollsBackCreatedUserWhenBindingFails(t *testing.T) {
+func TestCreateOIDCOAuthAccountRejectsSignupBeforeIdentityConflict(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandlerWithEmailVerification(t, true, "fresh@example.com", "246810")
 	ctx := context.Background()
 
@@ -1764,7 +1745,7 @@ func TestCreateOIDCOAuthAccountRollsBackCreatedUserWhenBindingFails(t *testing.T
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusConflict, recorder.Code)
+	requireRegistrationForbidden(t, recorder)
 
 	userCount, err := client.User.Query().Where(dbuser.EmailEQ("fresh@example.com")).Count(ctx)
 	require.NoError(t, err)
@@ -1781,7 +1762,7 @@ func TestCreateOIDCOAuthAccountRollsBackCreatedUserWhenBindingFails(t *testing.T
 	require.Nil(t, storedSession.ConsumedAt)
 }
 
-func TestCreateOIDCOAuthAccountRollsBackPostBindFailureBeforeIdentityCanCommit(t *testing.T) {
+func TestCreateOIDCOAuthAccountRejectsSignupBeforeCommit(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
 		emailVerifyEnabled: true,
 		emailCache: &oauthPendingFlowEmailCacheStub{
@@ -1832,7 +1813,7 @@ func TestCreateOIDCOAuthAccountRollsBackPostBindFailureBeforeIdentityCanCommit(t
 
 	handler.CreateOIDCOAuthAccount(ginCtx)
 
-	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	requireRegistrationForbidden(t, recorder)
 
 	userCount, err := client.User.Query().Where(dbuser.EmailEQ("fresh@example.com")).Count(ctx)
 	require.NoError(t, err)

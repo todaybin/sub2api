@@ -227,7 +227,7 @@ func TestEmailOAuthStartPreservesPromoCodeInPendingSession(t *testing.T) {
 	require.Equal(t, "WELCOME2024", pendingOAuthPromoCode(session))
 }
 
-func TestCompleteEmailOAuthRegistrationUsesAffiliateCodeFromPendingSession(t *testing.T) {
+func TestCompleteEmailOAuthRegistrationRejectsAffiliateAndInvitation(t *testing.T) {
 	affiliateRepo := newOAuthEmailAffiliateRepoStub(map[string]int64{"AFF456": 2002})
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
 		invitationEnabled: true,
@@ -283,19 +283,12 @@ func TestCompleteEmailOAuthRegistrationUsesAffiliateCodeFromPendingSession(t *te
 
 	handler.completeEmailOAuthRegistration(c, "google")
 
-	require.Equal(t, http.StatusOK, recorder.Code)
-	user, err := client.User.Query().Where(dbuser.EmailEQ("pending-aff@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.NotEmpty(t, user.PasswordHash)
-	require.NotEqual(t, "secret-123", user.PasswordHash)
-	tamperedCount, err := client.User.Query().Where(dbuser.EmailEQ("tampered@example.com")).Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, tamperedCount)
-	require.Equal(t, []oauthEmailAffiliateBindCall{{userID: user.ID, inviterID: 2002}}, affiliateRepo.bindCalls)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
+	require.Empty(t, affiliateRepo.bindCalls)
 	storedInvitation, err := client.RedeemCode.Query().Where(redeemcode.IDEQ(invitation.ID)).Only(ctx)
 	require.NoError(t, err)
-	require.NotNil(t, storedInvitation.UsedBy)
-	require.Equal(t, user.ID, *storedInvitation.UsedBy)
+	require.Nil(t, storedInvitation.UsedBy)
+	require.Equal(t, service.StatusUnused, storedInvitation.Status)
 }
 
 func TestCompleteEmailOAuthRegistrationRequiresPassword(t *testing.T) {

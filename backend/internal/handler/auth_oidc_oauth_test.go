@@ -16,7 +16,6 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
-	"github.com/Wei-Shaw/sub2api/ent/identityadoptiondecision"
 	"github.com/Wei-Shaw/sub2api/ent/pendingauthsession"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -615,7 +614,7 @@ func TestOIDCOAuthCallbackCreatesBindPendingSessionForCurrentUser(t *testing.T) 
 	require.Equal(t, 1, userCount)
 }
 
-func TestCompleteOIDCOAuthRegistrationAppliesPendingAdoptionDecision(t *testing.T) {
+func TestCompleteOIDCOAuthRegistrationRejectsPendingAdoption(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandler(t, false)
 	ctx := context.Background()
 
@@ -654,42 +653,7 @@ func TestCompleteOIDCOAuthRegistrationAppliesPendingAdoptionDecision(t *testing.
 
 	handler.CompleteOIDCOAuthRegistration(c)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
-	responseData := decodeJSONBody(t, recorder)
-	require.NotEmpty(t, responseData["access_token"])
-
-	userEntity, err := client.User.Query().
-		Where(dbuser.EmailEQ(session.ResolvedEmail)).
-		Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "OIDC Display", userEntity.Username)
-
-	identity, err := client.AuthIdentity.Query().
-		Where(
-			authidentity.ProviderTypeEQ("oidc"),
-			authidentity.ProviderKeyEQ("https://issuer.example.com"),
-			authidentity.ProviderSubjectEQ("oidc-subject-1"),
-		).
-		Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, userEntity.ID, identity.UserID)
-	require.Equal(t, "OIDC Display", identity.Metadata["display_name"])
-	require.Equal(t, "https://cdn.example/oidc.png", identity.Metadata["avatar_url"])
-
-	decision, err := client.IdentityAdoptionDecision.Query().
-		Where(identityadoptiondecision.PendingAuthSessionIDEQ(session.ID)).
-		Only(ctx)
-	require.NoError(t, err)
-	require.NotNil(t, decision.IdentityID)
-	require.Equal(t, identity.ID, *decision.IdentityID)
-	require.True(t, decision.AdoptDisplayName)
-	require.True(t, decision.AdoptAvatar)
-
-	consumed, err := client.PendingAuthSession.Query().
-		Where(pendingauthsession.IDEQ(session.ID)).
-		Only(ctx)
-	require.NoError(t, err)
-	require.NotNil(t, consumed.ConsumedAt)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
 }
 
 func TestCompleteOIDCOAuthRegistrationRejectsAdoptExistingUserSession(t *testing.T) {
@@ -800,7 +764,7 @@ func TestCompleteOIDCOAuthRegistrationReturnsPendingSessionWhenChoiceStillRequir
 	require.Nil(t, storedSession.ConsumedAt)
 }
 
-func TestCompleteOIDCOAuthRegistrationBindsIdentityWithoutAdoptionFlags(t *testing.T) {
+func TestCompleteOIDCOAuthRegistrationRejectsNewIdentity(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandler(t, false)
 	ctx := context.Background()
 
@@ -833,35 +797,7 @@ func TestCompleteOIDCOAuthRegistrationBindsIdentityWithoutAdoptionFlags(t *testi
 
 	handler.CompleteOIDCOAuthRegistration(c)
 
-	require.Equal(t, http.StatusOK, recorder.Code)
-	responseData := decodeJSONBody(t, recorder)
-	require.NotEmpty(t, responseData["access_token"])
-	require.NotEmpty(t, responseData["refresh_token"])
-
-	userEntity, err := client.User.Query().
-		Where(dbuser.EmailEQ(session.ResolvedEmail)).
-		Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "oidc_user", userEntity.Username)
-
-	identity, err := client.AuthIdentity.Query().
-		Where(
-			authidentity.ProviderTypeEQ("oidc"),
-			authidentity.ProviderKeyEQ("https://issuer.example.com"),
-			authidentity.ProviderSubjectEQ("oidc-subject-no-adoption"),
-		).
-		Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, userEntity.ID, identity.UserID)
-
-	decision, err := client.IdentityAdoptionDecision.Query().
-		Where(identityadoptiondecision.PendingAuthSessionIDEQ(session.ID)).
-		Only(ctx)
-	require.NoError(t, err)
-	require.NotNil(t, decision.IdentityID)
-	require.Equal(t, identity.ID, *decision.IdentityID)
-	require.False(t, decision.AdoptDisplayName)
-	require.False(t, decision.AdoptAvatar)
+	requireDisabledOAuthRegistration(t, client, recorder, session)
 }
 
 func TestCompleteOIDCOAuthRegistrationRejectsIdentityOwnershipConflictBeforeUserCreation(t *testing.T) {
@@ -927,7 +863,7 @@ func TestCompleteOIDCOAuthRegistrationRejectsIdentityOwnershipConflictBeforeUser
 	require.Nil(t, storedSession.ConsumedAt)
 }
 
-func TestTryOIDCVerifiedEmailFastPathCreatesUserAndIdentity(t *testing.T) {
+func TestTryOIDCVerifiedEmailFastPathRejectsNewUser(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandler(t, false)
 	t.Cleanup(func() { _ = client.Close() })
 
@@ -953,36 +889,13 @@ func TestTryOIDCVerifiedEmailFastPathCreatesUserAndIdentity(t *testing.T) {
 			"suggested_avatar_url":   "",
 		},
 	)
-	require.True(t, completed)
-	require.Equal(t, http.StatusFound, recorder.Code)
-
-	location := recorder.Header().Get("Location")
-	require.Contains(t, location, "/auth/oidc/callback")
-	require.Contains(t, location, "access_token=")
-	require.Contains(t, location, "refresh_token=")
-	require.Contains(t, location, "token_type=Bearer")
-
-	user, err := client.User.Query().Where(dbuser.EmailEQ("fastpath@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "fastpath_user", user.Username)
-	require.Equal(t, "oidc", user.SignupSource)
-
-	identityRecord, err := client.AuthIdentity.Query().Where(
-		authidentity.ProviderTypeEQ("oidc"),
-		authidentity.ProviderKeyEQ("https://issuer.example.com"),
-		authidentity.ProviderSubjectEQ("fast-path-subject"),
-		authidentity.UserIDEQ(user.ID),
-	).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "fastpath@example.com", identityRecord.Metadata["email"])
-	require.Equal(t, true, identityRecord.Metadata["email_verified"])
-
-	pendingCount, err := client.PendingAuthSession.Query().Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, pendingCount)
+	require.False(t, completed)
+	require.Empty(t, recorder.Header().Get("Location"))
+	requireNoOAuthSignup(t, client)
+	require.Zero(t, client.PendingAuthSession.Query().CountX(ctx))
 }
 
-func TestOIDCOAuthCallbackVerifiedEmailFastPathIssuesTokenWithoutPendingSession(t *testing.T) {
+func TestOIDCOAuthCallbackVerifiedEmailDoesNotIssueTokenForNewUser(t *testing.T) {
 	cfg, cleanup := newOIDCTestProvider(t, oidcProviderFixture{
 		Subject:           "oidc-fast-callback-subject",
 		PreferredUsername: "oidc_fast_callback",
@@ -1010,37 +923,11 @@ func TestOIDCOAuthCallbackVerifiedEmailFastPathIssuesTokenWithoutPendingSession(
 	handler.OIDCOAuthCallback(c)
 
 	require.Equal(t, http.StatusFound, recorder.Code)
-	location := recorder.Header().Get("Location")
-	require.Contains(t, location, "/auth/oidc/callback#")
-	require.Contains(t, location, "access_token=")
-	require.Contains(t, location, "refresh_token=")
-	require.Contains(t, location, "token_type=Bearer")
-	fragmentValues := parseOAuthRedirectFragment(t, location)
-	require.Equal(t, "/dashboard", fragmentValues.Get("redirect"))
-	requireCookieCleared(t, recorder, oauthPendingSessionCookieName)
-	requireCookieCleared(t, recorder, oauthPendingBrowserCookieName)
-
-	ctx := context.Background()
-	user, err := client.User.Query().Where(dbuser.EmailEQ("oidc-fast-callback@example.com")).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "oidc_fast_callback", user.Username)
-	require.Equal(t, "oidc", user.SignupSource)
-
-	identity, err := client.AuthIdentity.Query().Where(
-		authidentity.ProviderTypeEQ("oidc"),
-		authidentity.ProviderKeyEQ(cfg.IssuerURL),
-		authidentity.ProviderSubjectEQ("oidc-fast-callback-subject"),
-		authidentity.UserIDEQ(user.ID),
-	).Only(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "oidc-fast-callback@example.com", identity.Metadata["email"])
-	require.Equal(t, true, identity.Metadata["email_verified"])
-	require.Equal(t, "OIDC Fast Callback", identity.Metadata["suggested_display_name"])
-	require.NotEqual(t, identity.Metadata["email"], identity.Metadata["synthetic_email"])
-
-	pendingCount, err := client.PendingAuthSession.Query().Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, pendingCount)
+	require.Equal(t, "/auth/oidc/callback", recorder.Header().Get("Location"))
+	requireNoOAuthSignup(t, client)
+	session := client.PendingAuthSession.Query().OnlyX(t.Context())
+	require.Nil(t, session.TargetUserID)
+	require.Nil(t, session.ConsumedAt)
 }
 
 func TestOIDCOAuthCallbackVerifiedEmailFastPathBackendModeBlocksBeforeUserCreation(t *testing.T) {
