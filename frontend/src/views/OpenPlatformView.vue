@@ -35,6 +35,7 @@
           <template #cell-actions="{ row }">
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="showApplication(row)">{{ t('openPlatform.details') }}</button>
+              <button v-if="!admin && row.status === 'pending'" class="btn btn-primary btn-sm" :disabled="busy" @click="activate(row)">{{ t('openPlatform.activate') }}</button>
               <template v-if="admin && row.status === 'pending'">
                 <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="openReview(row, 'active')">{{ t('openPlatform.approve') }}</button>
                 <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="openReview(row, 'rejected')">{{ t('openPlatform.reject') }}</button>
@@ -58,7 +59,17 @@
             <button type="button" :class="['btn', showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="openPaymentInfo">{{ t('openPlatform.paymentInfo') }}</button>
           </div>
           <template v-if="selected.status === 'active' && !showPayment">
-            <form v-if="admin" class="flex flex-wrap items-end gap-2" @submit.prevent="saveInferenceKey">
+            <form v-if="!admin" class="space-y-3" @submit.prevent="saveApplication">
+              <label>{{ t('openPlatform.applicationName') }}<input v-model.trim="editedName" class="input" required maxlength="100"/></label>
+              <fieldset class="flex flex-wrap gap-3">
+                <legend class="input-label">{{ t('openPlatform.permissions') }}</legend>
+                <label v-for="scope in keyScopes" :key="scope"><input v-model="editedPermissions" type="checkbox" :value="scope"/> {{ t('openPlatform.scope.' + scope) }}</label>
+              </fieldset>
+              <button :disabled="busy" class="btn btn-secondary btn-sm">{{ t('common.save') }}</button>
+            </form>
+            <p class="break-all text-sm">API Base URL · {{ modelBase }} · <a class="underline" href="/developer-docs/inference">{{ t('openPlatform.docs') }}</a></p>
+            <p v-if="!inferenceGroups.length">{{ t('openPlatform.noGroup') }}</p>
+            <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="saveInferenceKey">
               <label>
                 <span class="input-label">{{ t('openPlatform.inferenceKey') }}</span>
                 <select v-model.number="inferenceKey" class="input" required>
@@ -85,11 +96,32 @@
             </div>
             <ul v-if="keys.length" class="space-y-1">
               <li v-for="item in keys" :key="item.id" class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2 dark:border-dark-700">
-                <span>{{ item.name }} · {{ item.scopes.join(', ') }}</span>
+                <div class="min-w-0 flex-1">
+                  <strong>{{ item.name }}</strong>
+                  <code class="mx-2 break-all">{{ revealed?.id === item.id ? revealed.secret : item.masked_key || t('openPlatform.legacyKey') }}</code>
+                  <p class="text-xs">{{ item.scopes.map(scope => t('openPlatform.scope.' + scope)).join(' · ') }}</p>
+                </div>
+                <template v-if="!admin && !item.revoked_at">
+                  <template v-if="item.can_reveal">
+                    <button class="btn btn-secondary btn-sm" :disabled="busy" @click="revealKey(item.id, false)">{{ t(revealed?.id === item.id ? 'openPlatform.hideKey' : 'openPlatform.showKey') }}</button>
+                    <button class="btn btn-secondary btn-sm" :disabled="busy" @click="revealKey(item.id, true)">{{ t('openPlatform.copySecret') }}</button>
+                  </template>
+                  <button v-if="item.scopes.includes('inference') && selected.permissions?.includes('inference')" class="btn btn-secondary btn-sm" :disabled="busy || !selected.inference_group_id" @click="listModels(item.id)">{{ t('openPlatform.models') }}</button>
+                </template>
                 <button v-if="!item.revoked_at" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="revoke(item.id)">{{ t('openPlatform.revoke') }}</button>
                 <span v-else class="text-sm">{{ t('openPlatform.revoked') }}</span>
               </li>
             </ul>
+            <p v-if="copied" role="status">{{ t('openPlatform.copied') }}</p>
+            <div v-if="models" class="space-y-2">
+              <h3>{{ t('openPlatform.models') }} · {{ models.length }}</h3>
+              <div v-for="model in models" :key="model" class="flex flex-wrap items-center gap-2">
+                <code>{{ model }}</code>
+                <button class="btn btn-secondary btn-sm" @click="copyText(model)">{{ t('openPlatform.copyModel') }}</button>
+                <button class="btn btn-secondary btn-sm" @click="copyText(example(model))">{{ t('openPlatform.copy') }}</button>
+                <a href="/developer-docs/inference" class="underline">{{ t('openPlatform.docs') }}</a>
+              </div>
+            </div>
             <button v-if="keys.length === 100" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="nextKeys">{{ t('openPlatform.next') }}</button>
             <button v-if="keysBefore" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="loadKeys(0)">{{ t('openPlatform.previous') }}</button>
           </template>
@@ -198,6 +230,10 @@
               <span class="input-label">{{ t('openPlatform.purpose') }}</span>
               <textarea v-model.trim="application.purpose" name="purpose" class="input" rows="3"></textarea>
             </label>
+            <fieldset class="flex flex-wrap gap-3">
+              <legend>{{ t('openPlatform.permissions') }}</legend>
+              <label v-for="scope in keyScopes" :key="scope"><input type="checkbox" v-model="createPermissions" :value="scope"/> {{ t('openPlatform.scope.' + scope) }}</label>
+            </fieldset>
           </fieldset>
           <p v-if="applicationError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ applicationError }}</p>
         </form>
@@ -243,6 +279,9 @@ import OpenPlatformApplicationDetails from '@/components/payment/OpenPlatformApp
 import OpenPlatformVideoRecovery from '@/components/payment/OpenPlatformVideoRecovery.vue'
 
 interface Application {
+  permissions: string[]
+  version: number
+  masked_key?: string
   id: number
   name: string
   purpose: string
@@ -264,6 +303,8 @@ interface Package {
 }
 
 interface ApplicationKey {
+  masked_key?: string
+  can_reveal?: boolean
   id: number
   name: string
   scopes: string[]
@@ -315,7 +356,53 @@ const keyName = ref('')
 const inferenceKey = ref(0)
 const inferenceGroups = ref<{ id: number; name: string; platform: string }[]>([])
 const keyScopes = ['app:read', 'inference', 'recharge', 'merchants:manage', 'points:transfer', 'webhook:manage', 'usage:read']
-const scopes = ref(['app:read'])
+const scopes = ref([...keyScopes])
+const createPermissions = ref([...keyScopes])
+const editedPermissions = ref<string[]>([])
+const editedName = ref('')
+const models = ref<string[]>()
+const modelBase = new URL('/v1', window.location.origin).href
+const revealed = ref<{id: number; secret: string}>()
+let createRequest = ''
+let createBody = ''
+function example(model: string) {
+  const body = JSON.stringify({ model, messages: [{ role: 'user', content: 'Hello' }] })
+  const external = selected.value?.mode === 'merchant' ? ' -H "X-External-User-Id: $EXTERNAL_USER_ID"' : ''
+  return `curl "${modelBase}/chat/completions" -H "Authorization: Bearer $APP_KEY"${external} -H "Content-Type: application/json" -d '${body.replace(/'/g, "\\u0027")}'`
+}
+function activate(row: Application) {
+  return perform(async () => {
+    await apiClient.post(api.value + '/applications/' + row.id + '/activate')
+    await loadItems()
+  })
+}
+function saveApplication() {
+  return perform(async () => {
+    if (!selected.value) return
+    const { data } = await apiClient.patch<Application>(applicationPath(), { name: editedName.value, permissions: editedPermissions.value, version: selected.value.version })
+    selected.value = data
+    models.value = undefined
+    await loadItems()
+  })
+}
+function revealKey(id: number, copy: boolean) {
+  return perform(async () => {
+    if (!copy && revealed.value?.id === id) { revealed.value = undefined; return }
+    const app = selected.value?.id
+    const { data } = await apiClient.post<{secret:string}>(applicationPath() + '/keys/' + id + '/reveal')
+    if (app !== selected.value?.id) return
+    if (copy) {
+      await navigator.clipboard.writeText(data.secret)
+      copied.value = true
+    } else revealed.value = { id, secret: data.secret }
+  })
+}
+function listModels(id: number) {
+  return perform(async () => {
+    models.value = undefined
+    models.value = (await apiClient.get<string[]>(applicationPath() + '/keys/' + id + '/models')).data
+  })
+}
 const newSecret = ref('')
 const rechargePackage = ref(0)
 const paymentMethod = ref('')
@@ -357,7 +444,7 @@ async function copyText(value: string) {
   })
 }
 const columns = (fields: string[]) => fields.map(key => ({ key, label: t('openPlatform.column.' + key) }))
-const applicationColumns = computed(() => columns(['id', 'name', 'owner_id', 'mode', 'status', 'actions']))
+const applicationColumns = computed(() => columns(['id', 'name', 'masked_key', 'mode', 'status', 'actions']))
 const orderColumns = computed(() => columns(['order_id', 'merchant_order_no', 'package_name', 'pay_amount', 'status', 'actions']))
 
 async function perform(action: () => Promise<void>) {
@@ -431,6 +518,8 @@ function openApplicationDialog() {
   application.value = makeApplication()
   applicationError.value = ''
   applicationDialogOpen.value = true
+  createPermissions.value = [...keyScopes]
+  createBody = ""
 }
 
 function closeApplicationDialog() {
@@ -473,7 +562,12 @@ function createApplication(event: SubmitEvent) {
   return perform(async () => {
     creatingApplication.value = true
     try {
-      await apiClient.post(api.value + '/applications', payload)
+      const body = { ...payload, permissions: createPermissions.value }
+      if (createBody !== JSON.stringify(body)) {
+        createBody = JSON.stringify(body)
+        createRequest = crypto.randomUUID()
+      }
+      await apiClient.post(api.value + '/applications', body, { headers: { 'Idempotency-Key': createRequest } })
     } catch (cause) {
       const message = (cause as { message?: unknown } | null)?.message
       applicationError.value = typeof message === 'string' && message ? message : t('openPlatform.failed')
@@ -517,6 +611,11 @@ function applicationPath() {
 function showApplication(row: Application) {
   return perform(async () => {
     selected.value = row
+    editedName.value = row.name
+    editedPermissions.value = [...(row.permissions || keyScopes)]
+    scopes.value = [...keyScopes]
+    revealed.value = undefined
+    models.value = undefined
     showPayment.value = false
     copied.value = false
     methods.value = []
@@ -538,14 +637,21 @@ function showApplication(row: Application) {
       apiClient.get<{ available: string; reserved: string }>(path + '/wallet'),
       apiClient.get<ApplicationKey[]>(path + '/keys'),
     ])
-    if (admin.value) inferenceGroups.value = (await apiClient.get<{ id: number; name: string; platform: string }[]>(path + '/inference-groups')).data
+    inferenceGroups.value = (await apiClient.get<{ id: number; name: string; platform: string }[]>(path + '/inference-groups')).data
+    if (!inferenceGroups.value.some(g => g.id === row.inference_group_id)) {
+      inferenceKey.value = 0
+      row.inference_group_id = undefined
+    }
     wallet.value = balance.data
     keys.value = issued.data
   })
 }
 
 function saveInferenceKey() {
+  if (selected.value?.inference_group_id && selected.value.inference_group_id !== inferenceKey.value &&
+    !window.confirm(t('openPlatform.confirmGroupChange'))) return
   return perform(async () => {
+    models.value = undefined
     await apiClient.put(applicationPath() + '/inference-group', { group_id: inferenceKey.value })
     if (selected.value) selected.value.inference_group_id = inferenceKey.value
     await loadItems()
@@ -611,7 +717,9 @@ function issueKey() {
   return perform(async () => {
     const path = applicationPath() + '/keys'
     const { data } = await apiClient.post<ApplicationKey>(path, { name: keyName.value, scopes: scopes.value })
-    newSecret.value = data.secret || ''
+    newSecret.value = admin.value ? data.secret || '' : ''
+    scopes.value = [...keyScopes]
+    revealed.value = undefined
     keyName.value = ''
     keysBefore.value = 0
     keys.value = (await apiClient.get<ApplicationKey[]>(path)).data
@@ -622,6 +730,10 @@ function revoke(id: number) {
   return perform(async () => {
     const path = applicationPath() + '/keys'
     await apiClient.delete(path + '/' + id)
+    revealed.value = undefined
+    newSecret.value = ''
+    models.value = undefined
+    await loadItems()
     keys.value = (await apiClient.get<ApplicationKey[]>(path, { params: { before: keysBefore.value } })).data
   })
 }

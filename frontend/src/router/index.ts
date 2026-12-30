@@ -365,6 +365,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/open-platform/wallets',
+    name: 'LinkedWallets',
+    component: () => import('@/views/LinkedWalletsView.vue'),
+    meta: { requiresAuth: false, requiresAdmin: false, titleKey: 'openPlatform.title' },
+  },
+  {
     path: '/open-platform/checkout',
     name: 'OpenPlatformCheckout',
     component: () => import('@/views/OpenPlatformCheckoutView.vue'),

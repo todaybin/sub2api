@@ -46,23 +46,29 @@ var (
 )
 
 type OpenPlatformApplication struct {
-	ID               int64     `json:"id"`
-	OwnerID          int64     `json:"owner_id"`
-	Name             string    `json:"name"`
-	Purpose          string    `json:"purpose"`
-	Mode             string    `json:"mode"`
-	InferenceGroupID *int64    `json:"inference_group_id"`
-	InferenceKeyID   *int64    `json:"inference_key_id"`
-	Status           string    `json:"status"`
-	ReviewReason     string    `json:"review_reason"`
-	CreatedAt        time.Time `json:"created_at"`
+	Permissions      ApplicationPermissions `json:"permissions"`
+	Version          int64                  `json:"version"`
+	MaskedKey        string                 `json:"masked_key"`
+	ID               int64                  `json:"id"`
+	OwnerID          int64                  `json:"owner_id"`
+	Name             string                 `json:"name"`
+	Purpose          string                 `json:"purpose"`
+	Mode             string                 `json:"mode"`
+	InferenceGroupID *int64                 `json:"inference_group_id"`
+	InferenceKeyID   *int64                 `json:"inference_key_id"`
+	Status           string                 `json:"status"`
+	ReviewReason     string                 `json:"review_reason"`
+	CreatedAt        time.Time              `json:"created_at"`
 }
 
 type OpenPlatformApplicationInput struct {
-	OwnerID int64  `json:"owner_id"`
-	Name    string `json:"name"`
-	Purpose string `json:"purpose"`
-	Mode    string `json:"mode"`
+	Permissions  []string `json:"permissions"`
+	SourceClient string   `json:"-"`
+	CreationID   string   `json:"-"`
+	OwnerID      int64    `json:"owner_id"`
+	Name         string   `json:"name"`
+	Purpose      string   `json:"purpose"`
+	Mode         string   `json:"mode"`
 }
 
 type OpenPlatformWallet struct {
@@ -73,6 +79,8 @@ type OpenPlatformWallet struct {
 }
 
 type OpenPlatformKey struct {
+	MaskedKey string     `json:"masked_key"`
+	CanReveal bool       `json:"can_reveal"`
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
 	Scopes    []string   `json:"scopes"`
@@ -145,10 +153,10 @@ func (s *OpenPlatform) transact(ctx context.Context, action func(*dbent.Client) 
 	return tx.Commit()
 }
 
-const openPlatformApplicationFields = "id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id"
+const openPlatformApplicationFields = "id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id,permissions,version,COALESCE((SELECT masked_key FROM open_platform_keys k WHERE k.app_id=open_platform_applications.id AND k.merchant_id IS NULL AND k.revoked_at IS NULL ORDER BY k.id LIMIT 1),'')"
 
 func openPlatformApplicationScan(a *OpenPlatformApplication) []any {
-	return []any{&a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID}
+	return []any{&a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID, &a.Permissions, &a.Version, &a.MaskedKey}
 }
 
 func (s *OpenPlatform) ListApplications(ctx context.Context, ownerID, before int64) ([]OpenPlatformApplication, error) {
@@ -173,21 +181,7 @@ func (s *OpenPlatform) CreateApplication(ctx context.Context, input OpenPlatform
 		utf8.RuneCountInString(input.Purpose) > 500 || (input.Mode != "shared" && input.Mode != "merchant") {
 		return a, errOpenPlatformInvalid
 	}
-	status := "pending"
-	if admin {
-		status = "active"
-	}
-	err := s.transact(ctx, func(db *dbent.Client) error {
-		err := openPlatformOne(ctx, db, `INSERT INTO open_platform_applications(owner_id,name,purpose,mode,status)
-			SELECT id,$2,$3,$4,$5 FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active'
-			RETURNING `+openPlatformApplicationFields, []any{input.OwnerID, input.Name, input.Purpose, input.Mode, status}, openPlatformApplicationScan(&a)...)
-		if err != nil || !admin {
-			return err
-		}
-		_, err = db.ExecContext(ctx, "INSERT INTO open_platform_wallets(app_id) VALUES($1)", a.ID)
-		return err
-	})
-	return a, err
+	return s.createActive(ctx, input)
 }
 
 func (s *OpenPlatform) SetApplicationStatus(ctx context.Context, appID int64, status, reason string) (OpenPlatformApplication, error) {
@@ -196,12 +190,19 @@ func (s *OpenPlatform) SetApplicationStatus(ctx context.Context, appID int64, st
 		return a, errOpenPlatformInvalid
 	}
 	err := s.transact(ctx, func(db *dbent.Client) error {
-		if err := openPlatformOne(ctx, db, `UPDATE open_platform_applications SET status=$2,review_reason=$3
+		var previous string
+		if err := openPlatformOne(ctx, db, "SELECT status FROM open_platform_applications WHERE id=$1 FOR UPDATE", []any{appID}, &previous); err != nil {
+			return err
+		}
+		if err := openPlatformOne(ctx, db, `UPDATE open_platform_applications SET status=$2,review_reason=$3,version=version+1
 			WHERE id=$1 AND (status=$2 OR
 			 (status='pending' AND $2 IN ('active','rejected')) OR
 			 (status IN ('active','disabled') AND $2 IN ('active','disabled')))
 			RETURNING `+openPlatformApplicationFields, []any{appID, status, reason}, openPlatformApplicationScan(&a)...); err != nil {
 			return err
+		}
+		if status == "active" && previous == "pending" {
+			return initializeApplication(ctx, db, appID)
 		}
 		if status == "active" {
 			_, err := db.ExecContext(ctx, "INSERT INTO open_platform_wallets(app_id) VALUES($1) ON CONFLICT DO NOTHING", appID)
@@ -214,32 +215,15 @@ func (s *OpenPlatform) SetApplicationStatus(ctx context.Context, appID int64, st
 
 func (s *OpenPlatform) IssueKey(ctx context.Context, appID int64, name string, scopes []string) (OpenPlatformKey, error) {
 	var key OpenPlatformKey
-	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > 100 || len(scopes) == 0 || len(scopes) > 7 {
-		return key, errOpenPlatformInvalid
-	}
-	allowed := []string{"app:read", "inference", "usage:read", "merchants:manage", "points:transfer", "recharge", "webhook:manage"}
-	for _, scope := range scopes {
-		if !slices.Contains(allowed, scope) {
-			return key, errOpenPlatformInvalid
-		}
-	}
-	secret, digest, err := newOpenPlatformSecret()
-	if err != nil {
-		return key, err
-	}
-	key.Secret, key.Name, key.Scopes = secret, name, scopes
-	err = openPlatformOne(ctx, s.db, `INSERT INTO open_platform_keys(app_id,name,key_hash,scopes)
-		SELECT id,$2,$3,$4 FROM open_platform_applications WHERE id=$1 AND status='active'
-		RETURNING id,created_at`, []any{appID, name, digest, strings.Join(scopes, ",")}, &key.ID, &key.CreatedAt)
+	key, err := issueApplicationKey(ctx, s.db, appID, name, scopes)
 	return key, err
 }
 
 func (s *OpenPlatform) ListKeys(ctx context.Context, appID, before int64) ([]OpenPlatformKey, error) {
-	return openPlatformList(ctx, s.db, `SELECT id,name,scopes,revoked_at,created_at FROM open_platform_keys
+	return openPlatformList(ctx, s.db, `SELECT id,name,scopes,revoked_at,created_at,masked_key,(secret_ciphertext IS NOT NULL AND revoked_at IS NULL) FROM open_platform_keys
 		WHERE app_id=$1 AND merchant_id IS NULL AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, key *OpenPlatformKey) error {
 		var scopes string
-		err := rows.Scan(&key.ID, &key.Name, &scopes, &key.RevokedAt, &key.CreatedAt)
+		err := rows.Scan(&key.ID, &key.Name, &scopes, &key.RevokedAt, &key.CreatedAt, &key.MaskedKey, &key.CanReveal)
 		key.Scopes = strings.Split(scopes, ",")
 		return err
 	})
@@ -247,7 +231,7 @@ func (s *OpenPlatform) ListKeys(ctx context.Context, appID, before int64) ([]Ope
 
 func (s *OpenPlatform) RevokeKey(ctx context.Context, appID, keyID int64) error {
 	var id int64
-	return openPlatformOne(ctx, s.db, `UPDATE open_platform_keys SET revoked_at=COALESCE(revoked_at,now())
+	return openPlatformOne(ctx, s.db, `UPDATE open_platform_keys SET revoked_at=COALESCE(revoked_at,now()),secret_ciphertext=NULL
 		WHERE id=$1 AND app_id=$2 AND merchant_id IS NULL RETURNING id`, []any{keyID, appID}, &id)
 }
 
@@ -276,19 +260,19 @@ func (s *OpenPlatform) authenticateKey(ctx context.Context, secret, scope string
 	if !IsOpenPlatformKey(secret) {
 		return key, invalid
 	}
-	var scopes string
-	err := openPlatformOne(ctx, s.db, `SELECT k.id,k.app_id,k.merchant_id,k.group_id,k.scopes FROM open_platform_keys k
+	var scopes, permissions string
+	err := openPlatformOne(ctx, s.db, `SELECT k.id,k.app_id,k.merchant_id,k.group_id,k.scopes,a.permissions FROM open_platform_keys k
         JOIN open_platform_applications a ON a.id=k.app_id JOIN users u ON u.id=a.owner_id
         WHERE k.key_hash=$1 AND k.revoked_at IS NULL AND a.status='active' AND u.deleted_at IS NULL AND u.status='active'
         AND ($2 OR k.merchant_id IS NULL)`, []any{openPlatformSecretHash(secret), allowAccountKey},
-		&key.id, &key.appID, &key.merchantID, &key.groupID, &scopes)
+		&key.id, &key.appID, &key.merchantID, &key.groupID, &scopes, &permissions)
 	if err == errOpenPlatformNotFound {
 		return key, invalid
 	}
 	if err != nil {
 		return key, err
 	}
-	if !slices.Contains(strings.Split(scopes, ","), scope) {
+	if !slices.Contains(strings.Split(scopes, ","), scope) || !slices.Contains(strings.Split(permissions, ","), scope) {
 		return key, infraerrors.Forbidden("OPEN_PLATFORM_SCOPE_REQUIRED", "密钥未获得接口权限")
 	}
 	return key, nil

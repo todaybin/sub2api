@@ -85,11 +85,11 @@ async function finish() {
     if (data.pending) {
       consent.value = data
       temp.value = ''
-      message.value = '授权该商城管理您名下全部开放平台应用，包括新增应用、签发及吊销密钥、充值查账、管理回调和划拨子账户积分。管理权限最长一小时，绑定助手后专用密钥持续有效。'
+      message.value = '授权该商城管理您名下全部开放平台应用，包括新增应用、绑定专属模型分组、签发及吊销密钥、充值查账、管理回调和划拨子账户积分。管理权限最长一小时，绑定助手后专用密钥持续有效。'
       return
     }
   }
-  await router.replace('/open-platform')
+  await router.replace(sessionStorage.getItem('pendingWallet') ? '/open-platform/wallets' : '/open-platform')
 }
 async function decide(approve:boolean) {
   busy.value = true

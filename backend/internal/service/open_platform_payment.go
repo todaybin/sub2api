@@ -32,6 +32,10 @@ type OpenPlatformPackage struct {
 }
 
 type OpenPlatformRechargeInput struct {
+	ExpectedPrice  string `json:"expected_price,omitempty"`
+	ExpectedPoints string `json:"expected_points,omitempty"`
+	MerchantID     int64  `json:"merchant_id,omitempty"`
+	AutoAllocate   bool   `json:"auto_allocate,omitempty"`
 	Number         string `json:"merchant_order_no"`
 	PackageID      int64  `json:"package_id"`
 	Method         string `json:"payment_method"`
@@ -39,21 +43,23 @@ type OpenPlatformRechargeInput struct {
 }
 
 type OpenPlatformRechargeOrder struct {
-	ID             int64      `json:"order_id"`
-	AppID          int64      `json:"app_id"`
-	PackageID      int64      `json:"package_id"`
-	PackageName    string     `json:"package_name"`
-	Number         string     `json:"merchant_order_no"`
-	ExternalUserID *string    `json:"external_user_id"`
-	Price          string     `json:"price"`
-	PayAmount      string     `json:"pay_amount"`
-	Currency       string     `json:"currency"`
-	Points         string     `json:"points"`
-	Method         string     `json:"payment_method"`
-	Status         string     `json:"status"`
-	CreditedAt     *time.Time `json:"credited_at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	CheckoutURL    string     `json:"checkout_url,omitempty"`
+	MerchantID        int64      `json:"merchant_id,omitempty"`
+	AllocationPending bool       `json:"allocation_pending,omitempty"`
+	ID                int64      `json:"order_id"`
+	AppID             int64      `json:"app_id"`
+	PackageID         int64      `json:"package_id"`
+	PackageName       string     `json:"package_name"`
+	Number            string     `json:"merchant_order_no"`
+	ExternalUserID    *string    `json:"external_user_id"`
+	Price             string     `json:"price"`
+	PayAmount         string     `json:"pay_amount"`
+	Currency          string     `json:"currency"`
+	Points            string     `json:"points"`
+	Method            string     `json:"payment_method"`
+	Status            string     `json:"status"`
+	CreditedAt        *time.Time `json:"credited_at"`
+	ExpiresAt         time.Time  `json:"expires_at"`
+	CheckoutURL       string     `json:"checkout_url,omitempty"`
 }
 
 type openPlatformOrderSnapshot struct {
@@ -137,11 +143,11 @@ func (s *OpenPlatform) SetPackageEnabled(ctx context.Context, id int64, enabled 
 }
 
 const openPlatformOrderFields = `o.id,s.app_id,s.package_id,s.package_name,s.merchant_order_no,s.external_user_id,
-	o.amount::text,o.pay_amount::text,s.currency,s.points::text,o.payment_type,o.status,s.credited_at,o.expires_at`
+	o.amount::text,o.pay_amount::text,s.currency,s.points::text,o.payment_type,o.status,s.credited_at,o.expires_at,COALESCE(s.target_merchant_id,0),s.allocation_pending`
 
 func openPlatformOrderScan(o *OpenPlatformRechargeOrder) []any {
 	return []any{&o.ID, &o.AppID, &o.PackageID, &o.PackageName, &o.Number, &o.ExternalUserID,
-		&o.Price, &o.PayAmount, &o.Currency, &o.Points, &o.Method, &o.Status, &o.CreditedAt, &o.ExpiresAt}
+		&o.Price, &o.PayAmount, &o.Currency, &o.Points, &o.Method, &o.Status, &o.CreditedAt, &o.ExpiresAt, &o.MerchantID, &o.AllocationPending}
 }
 
 func (s *OpenPlatform) RechargeOrder(ctx context.Context, appID, orderID int64, number string) (OpenPlatformRechargeOrder, error) {
@@ -228,6 +234,9 @@ func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app Ope
 			return order, errPaymentAPIOnly
 		}
 	}
+	if input.MerchantID < 0 || input.AutoAllocate != (input.MerchantID > 0) || (input.AutoAllocate && (app.Mode != "merchant" || input.ExternalUserID == "")) {
+		return order, errOpenPlatformInvalid
+	}
 	if !openPlatformNumber.MatchString(input.Number) || input.PackageID <= 0 {
 		return order, errOpenPlatformInvalid
 	}
@@ -246,12 +255,24 @@ func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app Ope
 	if err != errOpenPlatformNotFound {
 		return order, err
 	}
+	if input.AutoAllocate {
+		account, e := platform.Account(ctx, app.ID, input.MerchantID)
+		if e != nil {
+			return order, e
+		}
+		if !account.Enabled || account.ExternalUserID != input.ExternalUserID {
+			return order, errOpenPlatformConflict
+		}
+	}
 	pkg, err := platform.Package(ctx, input.PackageID)
 	if err != nil {
 		return order, err
 	}
 	if !pkg.Enabled || pkg.Currency != payment.DefaultPaymentCurrency {
 		return order, errOpenPlatformNotFound
+	}
+	if (input.ExpectedPrice != "" && input.ExpectedPrice != pkg.Price) || (input.ExpectedPoints != "" && input.ExpectedPoints != pkg.Points) {
+		return order, errOpenPlatformConflict
 	}
 	if !s.paymentResume().isSigningConfigured() || len(s.configService.encryptionKey) != payment.AES256KeySize {
 		return order, infraerrors.ServiceUnavailable("OPEN_PLATFORM_CHECKOUT_UNAVAILABLE", "收银台票据签名服务未配置")
@@ -293,7 +314,7 @@ func (s *PaymentService) replayOpenPlatformRecharge(ctx context.Context, order O
 	if order.ExternalUserID != nil {
 		external = *order.ExternalUserID
 	}
-	if order.PackageID != input.PackageID || order.Method != input.Method || external != input.ExternalUserID {
+	if order.MerchantID != input.MerchantID || order.PackageID != input.PackageID || order.Method != input.Method || external != input.ExternalUserID {
 		return OpenPlatformRechargeOrder{}, errOpenPlatformConflict
 	}
 	claims := ResumeTokenClaims{OrderID: order.ID, CanonicalReturnURL: openPlatformCheckoutPath,
@@ -384,6 +405,12 @@ func (s *PaymentService) VerifyOpenPlatformRecharge(ctx context.Context, appID, 
 	if err != nil {
 		return order, err
 	}
+	if order.AllocationPending {
+		if err = s.fulfillOpenPlatformRecharge(ctx, order.ID); err != nil {
+			return order, err
+		}
+		return platform.RechargeOrder(ctx, appID, orderID, "")
+	}
 	paymentOrder, err := s.GetOrderByID(ctx, order.ID)
 	if err != nil {
 		return order, err
@@ -399,32 +426,58 @@ func (s *PaymentService) fulfillOpenPlatformRecharge(ctx context.Context, id int
 		var appID int64
 		var points string
 		var credited *time.Time
+		var target int64
+		var pending bool
 		var status string
-		err := openPlatformOne(ctx, db, `SELECT s.app_id,s.points::text,s.credited_at,o.status FROM open_platform_recharge_orders s
+		err := openPlatformOne(ctx, db, `SELECT s.app_id,s.points::text,s.credited_at,o.status,COALESCE(s.target_merchant_id,0),s.allocation_pending FROM open_platform_recharge_orders s
 			JOIN payment_orders o ON o.id=s.order_id WHERE o.id=$1 FOR UPDATE OF o,s`,
-			[]any{id}, &appID, &points, &credited, &status)
-		if err != nil || credited != nil {
+			[]any{id}, &appID, &points, &credited, &status, &target, &pending)
+		if err != nil || (credited != nil && !pending) {
 			return err
 		}
-		if !slices.Contains([]string{OrderStatusPaid, OrderStatusRecharging, OrderStatusFailed}, status) {
+		if !pending && !slices.Contains([]string{OrderStatusPaid, OrderStatusRecharging, OrderStatusFailed}, status) {
 			return errOpenPlatformConflict
 		}
 		amount, err := decimal.NewFromString(points)
 		if err != nil {
 			return err
 		}
+		var enabled bool
+		if target != 0 {
+			if err = openPlatformOne(ctx, db, `SELECT m.enabled AND a.status='active' AND a.mode='merchant' FROM open_platform_applications a JOIN open_platform_merchants m ON a.id=m.app_id WHERE a.id=$1 AND m.id=$2 FOR UPDATE OF a,m`, []any{appID, target}, &enabled); err != nil {
+				return err
+			}
+			if pending && !enabled {
+				return nil
+			}
+		}
 		wallet, err := openPlatformWallet(ctx, db, appID, 0, true)
 		if err != nil {
 			return err
 		}
-		if err = openPlatformLedgerChange(ctx, db, appID, wallet.ID, "recharge", strconv.FormatInt(id, 10), amount); err != nil {
+		if pending {
+			if _, err = db.ExecContext(ctx, "UPDATE open_platform_wallets SET reserved=reserved-$2::numeric WHERE id=$1", wallet.ID, points); err != nil {
+				return err
+			}
+		} else if err = openPlatformLedgerChange(ctx, db, appID, wallet.ID, "recharge", strconv.FormatInt(id, 10), amount); err != nil {
 			return err
 		}
-		if _, err = db.ExecContext(ctx, "UPDATE open_platform_recharge_orders SET credited_at=now() WHERE order_id=$1", id); err != nil {
+		if target > 0 {
+			if enabled {
+				if err = allocateRecharge(ctx, db, appID, target, id, wallet.ID, amount); err != nil {
+					return err
+				}
+			} else if _, err = db.ExecContext(ctx, "UPDATE open_platform_wallets SET reserved=reserved+$2::numeric WHERE id=$1", wallet.ID, points); err != nil {
+				return err
+			}
+		}
+		if _, err = db.ExecContext(ctx, "UPDATE open_platform_recharge_orders SET credited_at=COALESCE(credited_at,now()),allocation_pending=$2 WHERE order_id=$1", id, target > 0 && !enabled); err != nil {
 			return err
 		}
-		if _, err = db.PaymentOrder.UpdateOneID(id).SetStatus(OrderStatusCompleted).SetCompletedAt(time.Now()).ClearFailedAt().ClearFailedReason().Save(ctx); err != nil {
-			return err
+		if !pending {
+			if _, err = db.PaymentOrder.UpdateOneID(id).SetStatus(OrderStatusCompleted).SetCompletedAt(time.Now()).ClearFailedAt().ClearFailedReason().Save(ctx); err != nil {
+				return err
+			}
 		}
 		var order OpenPlatformRechargeOrder
 		if err := openPlatformOne(ctx, db, "SELECT "+openPlatformOrderFields+
@@ -432,16 +485,19 @@ func (s *PaymentService) fulfillOpenPlatformRecharge(ctx context.Context, id int
 			[]any{id}, openPlatformOrderScan(&order)...); err != nil {
 			return err
 		}
+		if pending {
+			return openPlatformAppendEvent(ctx, db, appID, "recharge.allocated", order)
+		}
 		return openPlatformAppendEvent(ctx, db, appID, "recharge.credited", order)
 	})
 }
 
 func (s *PaymentService) insertOpenPlatformRecharge(ctx context.Context, db *dbent.Client, order *dbent.PaymentOrder, snapshot *openPlatformOrderSnapshot) error {
 	res, err := db.ExecContext(ctx, `INSERT INTO open_platform_recharge_orders
-		(order_id,app_id,package_id,package_name,merchant_order_no,external_user_id,currency,points,site_origin,checkout_lease_expires_at)
+		(order_id,app_id,package_id,package_name,merchant_order_no,external_user_id,currency,points,site_origin,checkout_lease_expires_at,target_merchant_id)
 		VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8::numeric,$9,
-		CASE WHEN $10 THEN NULL ELSE now()+interval '90 seconds' END) ON CONFLICT (app_id,merchant_order_no) DO NOTHING`,
-		order.ID, snapshot.appID, snapshot.pkg.ID, snapshot.pkg.Name, snapshot.input.Number, snapshot.input.ExternalUserID, snapshot.pkg.Currency, snapshot.pkg.Points, snapshot.siteOrigin, psStringValue(order.ProviderKey) == payment.TypeWxpay)
+		CASE WHEN $10 THEN NULL ELSE now()+interval '90 seconds' END,NULLIF($11::bigint,0)) ON CONFLICT (app_id,merchant_order_no) DO NOTHING`,
+		order.ID, snapshot.appID, snapshot.pkg.ID, snapshot.pkg.Name, snapshot.input.Number, snapshot.input.ExternalUserID, snapshot.pkg.Currency, snapshot.pkg.Points, snapshot.siteOrigin, psStringValue(order.ProviderKey) == payment.TypeWxpay, snapshot.input.MerchantID)
 	if err != nil {
 		return err
 	}

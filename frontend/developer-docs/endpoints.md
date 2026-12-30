@@ -194,7 +194,7 @@
 
 ## 应用所有者 {#application-owner}
 
-使用用户登录令牌管理自己名下的应用，包含申请、签发密钥和查询直推候选。上文第三方专用账号接口也可使用用户登录令牌，通过 `/api/v1/user/open-platform/applications/{app_id}` 下的同名路径调用。
+使用用户登录令牌管理自己名下的应用，包含创建应用、签发密钥和查询直推候选。上文第三方专用账号接口也可使用用户登录令牌，通过 `/api/v1/user/open-platform/applications/{app_id}` 下的同名路径调用。
 
 | 方法 | 路径 | 权限或凭据 | 用途 |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@
 | POST | `/api/v1/user/open-platform/applications/{app_id}/keys` | 应用归属用户登录令牌 | 签发应用密钥 |
 | DELETE | `/api/v1/user/open-platform/applications/{app_id}/keys/{key_id}` | 应用归属用户登录令牌 | 吊销应用密钥 |
 | GET | `/api/v1/user/open-platform/applications` | 应用归属用户登录令牌 | 应用列表 |
-| POST | `/api/v1/user/open-platform/applications` | 应用归属用户登录令牌 | 提交应用申请 |
+| POST | `/api/v1/user/open-platform/applications` | 应用归属用户登录令牌 | 创建并开通应用 |
 | GET | `/api/v1/user/open-platform/applications/{app_id}/inference-group` | 应用归属用户登录令牌 | 获取当前应用已绑定的模型分组 |
 
 ## 免登录收银台 {#checkout}
@@ -240,7 +240,7 @@
 
 ## 管理员 {#administrator}
 
-使用管理员登录令牌。以下操作包括应用审批、分组绑定、套餐管理、入账重试和退款。
+使用管理员登录令牌。以下操作包括历史申请处理、分组绑定、套餐管理、入账重试和退款。
 
 | 方法 | 路径 | 权限或凭据 | 用途 |
 | --- | --- | --- | --- |
@@ -290,3 +290,16 @@
 | GET | `/api/v1/admin/open-platform/applications/{app_id}/video-tasks` | 管理员登录令牌 | 查询视频冻结与恢复状态 |
 | POST | `/api/v1/admin/open-platform/applications/{app_id}/video-tasks/{reservation_id}/resolve` | 管理员登录令牌 | 核对未知视频提交 |
 | PATCH | `/api/v1/admin/open-platform/recharge-packages/{package_id}/status` | 管理员登录令牌 | 上架或下架套餐 |
+
+## 本人自助操作与第三方登录授权
+
+[OAuth2 应用管理](./oauth2.md)仅允许获取列表及创建编辑应用。以下本人接口以 `/api/v1/user/open-platform/applications/{app_id}` 为前缀，使用本人登录会话。
+
+| 方法 | 后缀 | 用途 |
+| --- | --- | --- |
+| PATCH | 无 | 更新名称、接口权限，带当前版本 |
+| POST | `/activate` | 立即开通历史待审应用 |
+| GET | `/inference-groups` | 可选专属积分分组 |
+| PUT | `/inference-group` | 提交 `group_id` 绑定分组 |
+| POST | `/keys/{key_id}/reveal` | 本人按需查看完整 Key，请勿缓存 |
+| GET | `/keys/{key_id}/models` | 查询可用模型 ID |

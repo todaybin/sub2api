@@ -18,6 +18,8 @@ import (
 
 // PaymentHandler handles user-facing payment requests.
 type PaymentHandler struct {
+	catalog        *GatewayHandler
+	routeKeys      *service.APIKeyService
 	paymentService *service.PaymentService
 	configService  *service.PaymentConfigService
 }

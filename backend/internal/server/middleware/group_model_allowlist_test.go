@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -498,5 +499,26 @@ func TestGroupModelAllowlistDuplicateIdenticalModelsAllowed(t *testing.T) {
 	}
 	if len(*calls) != 1 {
 		t.Fatalf("expected handler to run once, got %v", *calls)
+	}
+}
+
+func TestOpenPlatformGroupModelCatalog(t *testing.T) {
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		key := allowlistAPIKey(false)
+		key.Group.IsExclusive = true
+		c.Set(string(ContextKeyAPIKey), key)
+		c.Request = c.Request.WithContext(service.WithOpenPlatformBilling(c.Request.Context(), service.OpenPlatformBillingScope{AppID: 1}))
+	})
+	router.Use(GroupModelAllowlistWithCatalog(func(context.Context, *service.Group) []string { return []string{"owned"} }))
+	router.POST("/v1/chat/completions", func(c *gin.Context) { c.Status(200) })
+	for body, status := range map[string]int{`{"model":"owned"}`: 200, `{"model":"public"}`: 404, `{"model":"owned","model":"public"}`: 404} {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("模型准入 %s 得到 %d", body, res.Code)
+		}
 	}
 }

@@ -5,9 +5,34 @@
 - 已注册的本站直推用户仍通过 `POST /users` 绑定，并沿用直推子商户钱包。
 - `shared` 应用从总钱包扣款。第三方服务端通过 `X-External-User-Id` 区分客户用量，开户和独立钱包适用于 `merchant` 应用。
 
+## 已登录会员的服务端接入
+
+每个应用为每名会员生成独立的随机 UUID v4，先持久化再调用 `POST /accounts`。网络重试沿用原编号。保存响应的 `id` 作为 `merchant_id`。会员编号和钱包目标都由第三方后端从登录身份取得。
+
+会员尚未关联统一账号时，可信后端可使用同时拥有 `inference` 和 `merchants:manage` 的应用密钥，发送 `X-Open-Platform-Account: external`。查询模型时只需该头和 Bearer 凭据。推理还需 `X-External-User-Id` 指定原 UUID。每轮可另传 `X-External-Request-Id`，使用 1 到 64 个英文字母、数字、下划线或短横线，在用量与事件的 `metadata.external_request_id` 中核对。余额不足不会转扣总钱包。
+
+## 关联统一账号和可撤销委托
+
+下面的管理请求均以 `/api/v1/open-platform` 为前缀，后台使用具有 `merchants:manage` 权限的应用密钥。Platform 的登录、管理授权与模型调用各自使用独立凭据。
+
+1. 第三方后端验证会员会话，向 `POST /wallet-links` 提交 `merchant_id`、`external_user_id`、`delegated`。只关联钱包时传 `false`。需要用户授权后端使用该子钱包时传 `true`。
+2. 把用户引导至 `https://ai.zoomtk.com/open-platform/wallets#<ticket>`。用户登录统一账号，核对应用，委托调用时自行填写累计积分上限。请在发起后 10 分钟内完成确认。
+3. 用户将一次性关联码粘贴回原应用。后端再次验证登录会员，向 `POST /wallet-links/complete` 提交第 1 步相同的字段及 `code`。成功返回统一账号号 `account_no`。同一统一账号在同一应用仅能关联一个钱包。原钱包归属与余额保持不变。
+4. 委托授权额外返回 `access_token`、`refresh_token`、`access_until`、`expires_at`。仅在后端加密保存。访问令牌最长 15 分钟。后端以应用密钥向 `POST /wallet-links/refresh` 提交 `refresh_token` 并原子替换两枚令牌。刷新不会延长 30 天授权期限。
+5. 第三方后端将短期令牌放入 `Authorization: Bearer <access_token>`，直连以下接口。无需传会员标识或账户类型。用户可在「应用钱包」撤销授权。达到限额、授权过期或撤销后需要重新确认。首次委托后，该钱包不能再由应用密钥或原账号密钥直接推理。仅关联钱包的会员仍按原应用模式使用。
+
+| 方法与路径 | 允许范围 |
+| --- | --- |
+| GET /v1/models | 本应用绑定的模型分组 |
+| POST /v1/chat/completions、POST /v1/responses | 支持 `stream: true`，由该子钱包支付 |
+| GET /api/v1/open-platform/my-wallet | 仅查看授权钱包 |
+| GET /api/v1/open-platform/my-usage | 仅查看本应用该钱包用量，支持 `before` 游标 |
+
+应用本身需要开通 `inference` 和 `usage:read` 对应权限。请勿把应用密钥、刷新令牌、授权码或收银台票据写入日志。
+
 ## 查询分组并开户
 
-此页管理接口的前缀为 `/api/v1/open-platform`，使用应用密钥。应用须先开通，由管理员绑定已授权给应用所有者的专属分组。该分组须启用积分计费、处于正常状态，且为标准分组。`GET /account-groups` 返回可用分组的 `id`、`name` 和 `platform`。当前应用的绑定分组不符合条件时返回空列表。模型请求只在密钥绑定的分组内路由。
+此页管理接口的前缀为 `/api/v1/open-platform`，使用应用密钥。应用须先开通，由应用所有者选择已获授权的专属分组。该分组须启用积分计费、处于正常状态，且为标准分组。`GET /account-groups` 返回可用分组的 `id`、`name` 和 `platform`。当前应用的绑定分组不符合条件时返回空列表。模型请求只在密钥绑定的分组内路由。
 
 应用密钥需要 `merchants:manage` 权限。可先只传 `external_user_id` 开户，再签发模型密钥，也可在同一个请求中完成。以下示例使用查询返回的分组 ID。
 

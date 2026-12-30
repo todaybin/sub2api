@@ -56,7 +56,7 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 describe('开放平台新增应用弹窗', () => {
-  it('普通用户可提交申请，新应用显示为待审批', async () => {
+  it('普通用户自助开通，七项权限默认开启', async () => {
     await mountPage()
     expect(wrapper.find('#open-platform-create').exists()).toBe(false)
     await openDialog()
@@ -66,16 +66,16 @@ describe('开放平台新增应用弹窗', () => {
     expect(form().text()).toContain('openPlatform.merchantModeHint')
     await form().get('[name="name"]').setValue('  示例应用  ')
     await form().get('[name="purpose"]').setValue('  测试用途  ')
-    apiClient.get.mockResolvedValueOnce({ data: [application(10, 'pending')] })
+    apiClient.get.mockResolvedValueOnce({ data: [application(10, 'active')] })
     await submitButton().trigger('click')
     await flushPromises()
 
     expect(apiClient.post).toHaveBeenCalledTimes(1)
     expect(apiClient.post).toHaveBeenCalledWith('/user/open-platform/applications', {
-      name: '示例应用', purpose: '测试用途', mode: 'merchant',
-    })
+      name: '示例应用', purpose: '测试用途', mode: 'merchant', permissions: expect.arrayContaining(['inference','app:read','usage:read','recharge','merchants:manage','points:transfer','webhook:manage']),
+    }, expect.objectContaining({ headers: { 'Idempotency-Key': expect.any(String) } }))
     expect(wrapper.find('#open-platform-create').exists()).toBe(false)
-    expect(wrapper.text()).toContain('应用 10 pending')
+    expect(wrapper.text()).toContain('应用 10 active')
   })
 
   it('管理员创建会校验归属用户、名称和用途，并聚焦错误字段', async () => {
@@ -110,8 +110,8 @@ describe('开放平台新增应用弹窗', () => {
     await flushPromises()
     expect(apiClient.post).toHaveBeenCalledTimes(1)
     expect(apiClient.post).toHaveBeenCalledWith('/admin/open-platform/applications', {
-      owner_id: 3, name: '测试', purpose: '', mode: 'shared',
-    })
+      owner_id: 3, name: '测试', purpose: '', mode: 'shared', permissions: expect.arrayContaining(['inference','app:read','usage:read','recharge','merchants:manage','points:transfer','webhook:manage']),
+    }, expect.objectContaining({ headers: { 'Idempotency-Key': expect.any(String) } }))
     expect(wrapper.text()).toContain('应用 11 active')
   })
 

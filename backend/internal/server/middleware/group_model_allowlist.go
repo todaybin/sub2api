@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
@@ -29,9 +31,15 @@ import (
 //   - 拒绝：按入口协议格式返回 404，并标记运维业务限流原因
 //     local_model_configuration 与 ingress 拒绝原因 model_not_allowed。
 func GroupModelAllowlist() gin.HandlerFunc {
+	return GroupModelAllowlistWithCatalog(nil)
+}
+
+// GroupModelAllowlistWithCatalog 对应用请求额外检查当前专属目录，空目录禁止指定模型。
+func GroupModelAllowlistWithCatalog(catalog func(context.Context, *service.Group) []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		apiKey, ok := GetAPIKeyFromContext(c)
-		if !ok || apiKey == nil || apiKey.Group == nil || !apiKey.Group.ModelAllowlistEnabled() {
+		_, app := service.OpenPlatformBillingFromContext(c.Request.Context())
+		if !ok || apiKey == nil || apiKey.Group == nil || (!app && !apiKey.Group.ModelAllowlistEnabled()) {
 			c.Next()
 			return
 		}
@@ -70,9 +78,14 @@ func GroupModelAllowlist() gin.HandlerFunc {
 			}
 		}
 
+		var ids []string
+		if app && catalog != nil && len(models) > 0 {
+			ids = catalog(c.Request.Context(), apiKey.Group)
+		}
 		blocked := ""
 		for _, candidate := range models {
-			if !allowlist.Allows(candidate) {
+			if (apiKey.Group.ModelAllowlistEnabled() && !allowlist.Allows(candidate)) ||
+				(app && !slices.Contains(ids, candidate) && !slices.Contains(ids, strings.TrimPrefix(candidate, "models/"))) {
 				blocked = candidate
 				break
 			}

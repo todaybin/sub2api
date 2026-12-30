@@ -18,6 +18,7 @@ export default defineConfig({
     sidebar: [
       { text: '开始接入', items: [
         { text: '接入场景', link: '/' },
+        { text: 'OAuth2 应用管理', link: '/oauth2' },
         { text: '开通应用与签发密钥', link: '/quick-start' },
       ] },
       { text: '集成指南', items: [

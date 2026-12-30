@@ -1671,7 +1671,24 @@ func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *
 }
 
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+	return s.availableModels(ctx, groupID, platform, false)
+}
+
+// GetApplicationModels 仅使用分组账号提供的模型，禁止补入公共默认目录。
+func (s *GatewayService) GetApplicationModels(ctx context.Context, groupID *int64, platform string) []string {
+	if groupID == nil || *groupID <= 0 {
+		return nil
+	}
+	return s.availableModels(ctx, groupID, platform, true)
+}
+
+const applicationCatalogSuffix = "|application"
+
+func (s *GatewayService) availableModels(ctx context.Context, groupID *int64, platform string, application bool) []string {
 	cacheKey := modelsListCacheKey(groupID, platform)
+	if application {
+		cacheKey += applicationCatalogSuffix
+	}
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
 			if models, ok := cached.([]string); ok {
@@ -1729,7 +1746,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 			if len(catalog) > 0 {
 				modelSet["auto"] = struct{}{}
 				hasAnyMapping = true
-			} else {
+			} else if !application {
 				// Keep a region-correct fallback when an older account was
 				// authorized before catalog persistence was introduced.
 				for _, id := range CodeBuddyModelsForRegion(CodeBuddyRegionForAccount(&acc)) {
@@ -1766,7 +1783,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	}
 
 	// If no account has model_mapping, return nil (use default)
-	if !hasAnyMapping && platform == PlatformOpenAI {
+	if !application && !hasAnyMapping && platform == PlatformOpenAI {
 		models := filterRetiredOpenAIModelIDs(accounts, openai.DefaultModelIDs())
 		if len(models) != len(openai.DefaultModels) {
 			return models
@@ -1788,7 +1805,9 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	sort.Strings(models)
 
 	if platform == PlatformOpenAI {
-		models = supplementUnmappedOpenAIModels(accounts, models)
+		if !application {
+			models = supplementUnmappedOpenAIModels(accounts, models)
+		}
 		models = filterRetiredOpenAIModelIDs(accounts, models)
 		// nil means "use defaults" to listing callers; an empty filtered catalog
 		// must remain authoritative instead of resurrecting retired defaults.
@@ -1963,6 +1982,7 @@ func (s *GatewayService) InvalidateAvailableModelsCache(groupID *int64, platform
 	// 完整匹配时精准失效；否则按维度批量失效。
 	if groupID != nil && normalizedPlatform != "" {
 		s.modelsListCache.Delete(modelsListCacheKey(groupID, normalizedPlatform))
+		s.modelsListCache.Delete(modelsListCacheKey(groupID, normalizedPlatform) + applicationCatalogSuffix)
 		return
 	}
 
@@ -1979,7 +1999,7 @@ func (s *GatewayService) InvalidateAvailableModelsCache(groupID *int64, platform
 		if groupID != nil && groupPart != targetGroup {
 			continue
 		}
-		if normalizedPlatform != "" && parts[1] != normalizedPlatform {
+		if normalizedPlatform != "" && strings.TrimSuffix(parts[1], applicationCatalogSuffix) != normalizedPlatform {
 			continue
 		}
 		s.modelsListCache.Delete(key)

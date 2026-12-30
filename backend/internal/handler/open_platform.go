@@ -24,8 +24,10 @@ func openPlatformRequestOrigin(c *gin.Context) string {
 }
 
 type openPlatformHandler struct {
-	platform *service.OpenPlatform
-	payment  *service.PaymentService
+	platform  *service.OpenPlatform
+	payment   *service.PaymentService
+	catalog   *GatewayHandler
+	routeKeys *service.APIKeyService
 }
 
 func (h *PaymentHandler) Platform() *service.OpenPlatform {
@@ -39,11 +41,16 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 	if h == nil || h.paymentService.OpenPlatform() == nil {
 		return
 	}
-	hub := openPlatformHandler{platform: h.paymentService.OpenPlatform(), payment: h.paymentService}
+	hub := openPlatformHandler{platform: h.paymentService.OpenPlatform(), payment: h.paymentService, catalog: h.catalog, routeKeys: h.routeKeys}
 	external := v1.Group("/open-platform", externalLimit)
 	hub.registerApplication(external, hub.authenticate, true)
+	delegated := v1.Group("/open-platform/oauth2/applications", externalLimit)
+	delegated.GET("", hub.delegatedApplications)
+	delegated.POST("", hub.delegatedApplications)
+	delegated.PATCH("/:app_id", hub.delegatedApplications)
 	external.POST("/public/checkout/resolve", checkoutLimit, hub.resolveCheckout)
 	panel := v1.Group("/user/open-platform", jwt, userGuard, limit, audit)
+	hub.registerWalletAccess(external, v1.Group("/user/open-platform", jwt, userGuard, limit))
 	backoffice := v1.Group("/admin/open-platform", admin, adminGuard, limit, audit, func(c *gin.Context) {
 		if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
 			c.AbortWithStatus(http.StatusForbidden)
@@ -63,6 +70,14 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 		apps.POST("/keys", hub.panelApplication(isAdmin)("app:read", hub.keys))
 		apps.DELETE("/keys/:key_id", hub.panelApplication(isAdmin)("app:read", hub.revokeKey))
 	}
+	owner := panel.Group("/applications/:app_id")
+	access := hub.panelApplication(false)
+	owner.PATCH("", access("", hub.editApplication))
+	owner.POST("/activate", access("", hub.activateApplication))
+	owner.GET("/inference-groups", access("", hub.allowedGroups))
+	owner.PUT("/inference-group", access("", hub.bindGroup))
+	owner.POST("/keys/:key_id/reveal", access("", hub.reveal))
+	owner.GET("/keys/:key_id/models", access("", hub.keyModels))
 	backoffice.POST("/portal-applications", hub.portalApplications)
 	backoffice.PATCH("/applications/:app_id", hub.review)
 	backoffice.PUT("/applications/:app_id/inference-group", hub.inferenceKey)
@@ -243,6 +258,7 @@ func (h openPlatformHandler) applications(admin bool) gin.HandlerFunc {
 		if !admin {
 			input.OwnerID = owner
 		}
+		input.CreationID = c.GetHeader("Idempotency-Key")
 		app, err := h.platform.CreateApplication(ctx, input, admin)
 		openPlatformResult(c, app, err)
 	}
@@ -451,6 +467,13 @@ func (h openPlatformHandler) createRechargeOrder(c *gin.Context, a service.OpenP
 	var input service.OpenPlatformRechargeInput
 	if !openPlatformBody(c, &input) {
 		return
+	}
+	if authenticatedWithApplicationKey && input.AutoAllocate {
+		token, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if _, err := h.platform.Authenticate(c.Request.Context(), token, "points:transfer"); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
 	}
 	order, err := h.payment.CreateOpenPlatformRecharge(c.Request.Context(), a, input, service.CreateOrderRequest{
 		ClientIP: c.ClientIP(), SrcHost: c.Request.Host, SrcURL: openPlatformRequestOrigin(c), Locale: c.GetHeader("Accept-Language"),

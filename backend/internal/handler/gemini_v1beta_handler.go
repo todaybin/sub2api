@@ -53,6 +53,15 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		return
 	}
 
+	if _, app := service.OpenPlatformBillingFromContext(c.Request.Context()); app {
+		ids := h.ApplicationModelIDs(c.Request.Context(), apiKey.Group)
+		models := make([]gemini.Model, 0, len(ids))
+		for _, id := range ids {
+			models = append(models, gemini.FallbackModel(id))
+		}
+		c.JSON(http.StatusOK, gemini.ModelsListResponse{Models: models})
+		return
+	}
 	listQuery, err := service.ParseGeminiListModelsQuery(c.Query("pageSize"), c.Query("pageToken"))
 	if err != nil {
 		googleError(c, http.StatusBadRequest, err.Error())

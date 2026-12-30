@@ -20,12 +20,14 @@ import (
 )
 
 type OpenPlatformBillingScope struct {
-	AppKeyID       int64  `json:"app_key_id"`
-	AppID          int64  `json:"app_id"`
-	OwnerID        int64  `json:"owner_id"`
-	WalletID       int64  `json:"wallet_id"`
-	ExternalUserID string `json:"external_user_id"`
-	AccountGroupID int64  `json:"account_group_id,omitempty"`
+	GrantID           int64  `json:"grant_id,omitempty"`
+	ExternalRequestID string `json:"external_request_id,omitempty"`
+	AppKeyID          int64  `json:"app_key_id"`
+	AppID             int64  `json:"app_id"`
+	OwnerID           int64  `json:"owner_id"`
+	WalletID          int64  `json:"wallet_id"`
+	ExternalUserID    string `json:"external_user_id"`
+	AccountGroupID    int64  `json:"account_group_id,omitempty"`
 }
 
 type openPlatformBillingKey struct{}
@@ -46,8 +48,8 @@ type OpenPlatformInferenceGroup struct {
 }
 
 const openPlatformGroupAccess = `g.status='active' AND g.deleted_at IS NULL AND g.allow_points_billing
- AND g.subscription_type<>'subscription' AND (NOT g.is_exclusive AND NOT u.restrict_public_groups
- OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=u.id))`
+ AND g.subscription_type='standard' AND g.is_exclusive AND u.status='active' AND u.deleted_at IS NULL
+ AND EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=u.id)`
 
 func (s *OpenPlatform) InferenceGroups(ctx context.Context, appID int64) ([]OpenPlatformInferenceGroup, error) {
 	return openPlatformList(ctx, s.db, "SELECT g.id,g.name,g.platform FROM groups g JOIN open_platform_applications p ON p.id=$1 JOIN users u ON u.id=p.owner_id WHERE "+openPlatformGroupAccess+" ORDER BY g.id LIMIT 500", []any{appID}, func(rows *sql.Rows, g *OpenPlatformInferenceGroup) error {
@@ -60,7 +62,7 @@ func (s *OpenPlatform) BoundInferenceGroup(ctx context.Context, app OpenPlatform
 		return nil, nil
 	}
 	var group OpenPlatformInferenceGroup
-	err := openPlatformOne(ctx, s.db, "SELECT id,name,platform FROM groups WHERE id=$1 AND deleted_at IS NULL", []any{*app.InferenceGroupID}, &group.ID, &group.Name, &group.Platform)
+	err := openPlatformOne(ctx, s.db, "SELECT g.id,g.name,g.platform FROM groups g JOIN users u ON u.id=$2 WHERE g.id=$1 AND "+openPlatformGroupAccess, []any{*app.InferenceGroupID, app.OwnerID}, &group.ID, &group.Name, &group.Platform)
 	if err == errOpenPlatformNotFound {
 		return nil, nil
 	}
@@ -71,28 +73,61 @@ func (s *OpenPlatform) BoundInferenceGroup(ctx context.Context, app OpenPlatform
 }
 
 func (s *OpenPlatform) SetInferenceGroup(ctx context.Context, appID, groupID int64) error {
-	return s.transact(ctx, func(db *dbent.Client) error {
-		var ownerID int64
-		var keyID *int64
-		err := openPlatformOne(ctx, db, "SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND "+openPlatformGroupAccess+" FOR UPDATE OF p", []any{appID, groupID}, &ownerID, &keyID)
+	return s.transact(ctx, func(db *dbent.Client) error { return bindInferenceGroup(ctx, db, appID, groupID) })
+}
+func bindInferenceGroup(ctx context.Context, db *dbent.Client, appID, groupID int64) error {
+	var ownerID int64
+	var keyID *int64
+	err := openPlatformOne(ctx, db, "SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND p.status='active' AND "+openPlatformGroupAccess+" FOR UPDATE OF p", []any{appID, groupID}, &ownerID, &keyID)
+	if err != nil {
+		return err
+	}
+	if keyID == nil {
+		var random [32]byte
+		if _, err = rand.Read(random[:]); err != nil {
+			return err
+		}
+		key, err := db.APIKey.Create().SetUserID(ownerID).SetGroupID(groupID).SetName(fmt.Sprintf("应用 %d", appID)).SetKey("opa_" + hex.EncodeToString(random[:])).Save(ctx)
 		if err != nil {
 			return err
 		}
-		if keyID == nil {
-			var random [32]byte
-			if _, err = rand.Read(random[:]); err != nil {
-				return err
-			}
-			key, err := db.APIKey.Create().SetUserID(ownerID).SetGroupID(groupID).SetName(fmt.Sprintf("应用 %d", appID)).SetKey("opa_" + hex.EncodeToString(random[:])).Save(ctx)
-			if err != nil {
-				return err
-			}
-			_, err = db.ExecContext(ctx, "UPDATE open_platform_applications SET inference_key_id=$2 WHERE id=$1", appID, key.ID)
-			return err
-		}
-		_, err = db.APIKey.UpdateOneID(*keyID).SetGroupID(groupID).SetRoutingMode("single").SetStatus("active").Save(ctx)
+		_, err = db.ExecContext(ctx, "UPDATE open_platform_applications SET inference_key_id=$2 WHERE id=$1", appID, key.ID)
 		return err
-	})
+	}
+	_, err = db.APIKey.UpdateOneID(*keyID).SetGroupID(groupID).SetRoutingMode("single").SetStatus("active").Save(ctx)
+	return err
+}
+
+// AccountInferenceIdentity is restricted to the application backend. A catalog
+// lookup has no spendable wallet, even if the route is later reused by mistake.
+func (s *OpenPlatform) AccountInferenceIdentity(ctx context.Context, secret, external string, catalog bool) (int64, OpenPlatformBillingScope, error) {
+	var scope OpenPlatformBillingScope
+	key, err := s.authenticateKey(ctx, secret, "inference", false)
+	if err != nil {
+		return 0, scope, err
+	}
+	app, err := s.Authenticate(ctx, secret, "merchants:manage")
+	if err != nil {
+		return 0, scope, err
+	}
+	if app.Mode != "merchant" || app.InferenceGroupID == nil || app.InferenceKeyID == nil || app.ID != key.appID {
+		return 0, scope, errOpenPlatformInvalid
+	}
+	if group, e := s.BoundInferenceGroup(ctx, app); e != nil || group == nil {
+		return 0, scope, ErrGroupNotAllowed
+	}
+	if err = openPlatformCheckAccountGroup(ctx, s.db, app.ID, *app.InferenceGroupID); err != nil {
+		return 0, scope, err
+	}
+	scope = OpenPlatformBillingScope{AppID: app.ID, AppKeyID: key.id, OwnerID: app.OwnerID, AccountGroupID: *app.InferenceGroupID, ExternalUserID: external}
+	if !catalog {
+		if external == "" {
+			return 0, scope, errOpenPlatformInvalid
+		}
+		err = openPlatformOne(ctx, s.db, `SELECT w.id FROM open_platform_merchants m JOIN open_platform_wallets w ON w.app_id=m.app_id AND w.merchant_id=m.id WHERE m.app_id=$1 AND m.external_user_id=$2 AND m.enabled AND m.account_type='external'
+        AND NOT EXISTS (SELECT 1 FROM open_platform_wallet_grants g WHERE g.app_id=m.app_id AND g.merchant_id=m.id)`, []any{app.ID, external}, &scope.WalletID)
+	}
+	return *app.InferenceKeyID, scope, err
 }
 
 func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external string) (int64, OpenPlatformBillingScope, error) {
@@ -105,7 +140,14 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 	if err != nil {
 		return 0, scope, err
 	}
-	if app.InferenceKeyID == nil {
+	group, err := s.BoundInferenceGroup(ctx, app)
+	if err != nil {
+		return 0, scope, err
+	}
+	if app.InferenceKeyID != nil && group == nil {
+		return 0, scope, ErrGroupNotAllowed
+	}
+	if app.InferenceKeyID == nil || group == nil {
 		return 0, scope, infraerrors.Forbidden("OPEN_PLATFORM_ROUTE_REQUIRED", "应用尚未配置模型分组")
 	}
 	var merchantID, accountGroupID int64
@@ -125,6 +167,13 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 		if err := openPlatformCheckAccountGroup(ctx, s.db, app.ID, accountGroupID); err != nil {
 			return 0, scope, err
 		}
+		var delegated bool
+		if err := openPlatformOne(ctx, s.db, "SELECT EXISTS(SELECT 1 FROM open_platform_wallet_grants WHERE app_id=$1 AND merchant_id=$2)", []any{app.ID, merchantID}, &delegated); err != nil {
+			return 0, scope, err
+		}
+		if delegated {
+			return 0, scope, errOpenPlatformNotFound
+		}
 		external = a.ExternalUserID
 	case app.Mode == "merchant":
 		err = openPlatformOne(ctx, s.db, `SELECT m.id FROM open_platform_merchants m JOIN users u ON u.id=m.user_id
@@ -137,7 +186,7 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 	wallet, err := s.Wallet(ctx, app.ID, merchantID)
 	return *app.InferenceKeyID, OpenPlatformBillingScope{
 		AppKeyID: credential.id, AppID: app.ID, OwnerID: app.OwnerID, WalletID: wallet.ID,
-		ExternalUserID: external, AccountGroupID: accountGroupID,
+		ExternalUserID: external, AccountGroupID: group.ID,
 	}, err
 }
 
@@ -147,7 +196,7 @@ func (s OpenPlatformBillingScope) AllowsRouteKey(key *APIKey) bool {
 		!key.Group.AllowPointsBilling || key.Group.IsSubscriptionType() {
 		return false
 	}
-	return s.AccountGroupID == 0 || (key.Group.ID == s.AccountGroupID && key.Group.IsExclusive)
+	return key.Group.IsExclusive && key.Group.ID == s.AccountGroupID
 }
 
 type OpenPlatformUsage struct {
@@ -182,6 +231,25 @@ func OpenPlatformSettleUsage(ctx context.Context, db openPlatformSQL, cmd *Usage
 		}
 		return err
 	}
+	if cmd.PointsReservationID != "" {
+		var grant *int64
+		e := openPlatformOne(ctx, db, "SELECT wallet_grant_id FROM points_reservations WHERE id=$1", []any{cmd.PointsReservationID}, &grant)
+		if e != nil && e != errOpenPlatformNotFound {
+			return e
+		}
+		if grant != nil {
+			var updated int64
+			e = openPlatformOne(ctx, db, `UPDATE open_platform_wallet_grants SET spent=spent+$2::numeric WHERE id=$1 AND app_id=$3 AND merchant_id=$4
+        AND cap-spent >= $2::numeric + (SELECT COALESCE(SUM(amount),0) FROM points_reservations WHERE wallet_grant_id=$1 AND state IN ('active','pending') AND id<>$5)
+        RETURNING id`, []any{*grant, amount.String(), appID, merchantID, cmd.PointsReservationID}, &updated)
+			if e == errOpenPlatformNotFound {
+				return ErrInsufficientPoints
+			}
+			if e != nil {
+				return e
+			}
+		}
+	}
 	if err := openPlatformLedgerChange(ctx, db, appID, walletID, "usage", cmd.PointsReservationID, amount.Neg()); err != nil {
 		return err
 	}
@@ -207,6 +275,17 @@ func openPlatformUsageMetadata(ctx context.Context, db openPlatformSQL, cmd *Usa
 	}
 	for name, value := range cmd.MediaMetadata {
 		fields[name] = value
+	}
+	delete(fields, "external_request_id")
+	if cmd.PointsReservationID != "" {
+		var reference string
+		err := openPlatformOne(ctx, db, "SELECT external_request_id FROM points_reservations WHERE id=$1 AND external_request_id IS NOT NULL", []any{cmd.PointsReservationID}, &reference)
+		if err != nil && err != errOpenPlatformNotFound {
+			return nil, err
+		}
+		if reference != "" {
+			fields["external_request_id"] = reference
+		}
 	}
 	if cmd.MediaType == "audio" {
 		var session, unit string

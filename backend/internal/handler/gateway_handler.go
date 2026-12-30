@@ -1443,6 +1443,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 // Returns models based on account configurations (model_mapping whitelist)
 // Falls back to default models if no whitelist is configured
 func (h *GatewayHandler) Models(c *gin.Context) {
+	if _, app := service.OpenPlatformBillingFromContext(c.Request.Context()); app {
+		key, ok := middleware2.GetAPIKeyFromContext(c)
+		if !ok || key == nil || key.Group == nil || !key.Group.IsExclusive {
+			c.AbortWithStatus(403)
+			return
+		}
+		writeModelsList(c, key.Group.Platform, h.ApplicationModelIDs(c.Request.Context(), key.Group))
+		return
+	}
 	apiKey, _ := middleware2.GetAPIKeyFromContext(c)
 	if apiKey != nil && apiKey.RoutingMode == "smart" {
 		h.smartModels(c, apiKey, false)
@@ -1643,18 +1652,26 @@ func (h *GatewayHandler) codexModelIDsForGroup(ctx context.Context, group *servi
 // includeSystemOne adds TypeSafe models, which only work through /v1/systemone;
 // LLM client catalogs (Codex) must exclude them.
 func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *int64, endpoint string, includeSystemOne bool) []string {
+	return h.compositeCatalog(ctx, groupID, endpoint, includeSystemOne, false)
+}
+
+func (h *GatewayHandler) compositeCatalog(ctx context.Context, groupID *int64, endpoint string, includeSystemOne, application bool) []string {
 	if h == nil || h.gatewayService == nil {
 		return nil
 	}
 	seen := make(map[string]struct{})
 	models := make([]string, 0)
+	available := h.gatewayService.GetAvailableModels
+	if application {
+		available = h.gatewayService.GetApplicationModels
+	}
 	schedulablePlatforms := h.gatewayService.GetSchedulablePlatforms(ctx, groupID)
 	for _, platform := range domain.CompositePrecedencePlatformIDs() {
 		if platform == service.PlatformTypeSafe && !includeSystemOne {
 			continue
 		}
-		platformModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
-		if len(platformModels) == 0 && (platform != service.PlatformOpenAI || platformModels == nil) {
+		platformModels := available(ctx, groupID, platform)
+		if !application && len(platformModels) == 0 && (platform != service.PlatformOpenAI || platformModels == nil) {
 			// CN 供应商没有静态默认模型列表（defaultModelIDsForPlatform 的
 			// default 分支是 Claude 列表），composite 下只暴露账号映射键。
 			if _, ok := schedulablePlatforms[platform]; ok && !service.IsMultiProtocolAPIKeyProvider(platform) {
@@ -1917,6 +1934,10 @@ func mergeModelIDs(primary, secondary []string) []string {
 // GET /antigravity/models
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
+	if _, app := service.OpenPlatformBillingFromContext(c.Request.Context()); app {
+		h.Models(c)
+		return
+	}
 	if key, ok := middleware2.GetAPIKeyFromContext(c); ok && key.RoutingMode == "smart" {
 		c.Set(string(middleware2.ContextKeyForcePlatform), service.PlatformAntigravity)
 		h.smartModels(c, key, false)

@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -10,6 +11,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
+
+var invocationID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
 const openPlatformRouteKey = "open_platform_route_key"
 
@@ -26,7 +29,8 @@ func WithOpenPlatformGateway(base APIKeyAuthMiddleware, platform *service.OpenPl
 	next := apiKeyAuthWithSubscription(keys, subscriptions, cfg)
 	return func(c *gin.Context) {
 		secret := extractAPIKeyForGoogle(c)
-		if !service.IsOpenPlatformKey(secret) {
+		delegated := service.IsWalletAccess(secret)
+		if !service.IsOpenPlatformKey(secret) && !delegated {
 			gin.HandlerFunc(base)(c)
 			return
 		}
@@ -43,7 +47,35 @@ func WithOpenPlatformGateway(base APIKeyAuthMiddleware, platform *service.OpenPl
 			AbortWithError(c, http.StatusBadRequest, "OPEN_PLATFORM_INVALID", "调用标识格式无效")
 			return
 		}
-		keyID, scope, err := platform.InferenceIdentity(c.Request.Context(), secret, external)
+		var keyID int64
+		var scope service.OpenPlatformBillingScope
+		reference := c.GetHeader("X-External-Request-Id")
+		route := c.GetHeader("X-Open-Platform-Account")
+		if len(c.Request.Header.Values("X-External-Request-Id")) > 1 || len(c.Request.Header.Values("X-Open-Platform-Account")) > 1 || (reference != "" && !invocationID.MatchString(reference)) || (route != "" && route != "external") {
+			AbortWithError(c, http.StatusBadRequest, "OPEN_PLATFORM_INVALID", "请求标识或账号类型无效")
+			return
+		}
+		if route == "external" || delegated {
+			catalog := c.Request.Method == http.MethodGet && c.FullPath() == "/v1/models"
+			if !catalog && !(c.Request.Method == http.MethodPost && (c.FullPath() == "/v1/chat/completions" || c.FullPath() == "/v1/responses")) {
+				AbortWithError(c, http.StatusForbidden, "OPEN_PLATFORM_ROUTE_UNAVAILABLE", "账号不支持该接口")
+				return
+			}
+			if delegated {
+				if route != "" || external != "" || c.GetHeader("Authorization") != "Bearer "+secret {
+					AbortWithError(c, http.StatusForbidden, "OPEN_PLATFORM_INVALID", "不能更改授权钱包")
+					return
+				}
+				keyID, scope, err = platform.WalletAccess(c.Request.Context(), secret, "inference")
+			} else {
+				keyID, scope, err = platform.AccountInferenceIdentity(c.Request.Context(), secret, external, catalog)
+			}
+		} else {
+			keyID, scope, err = platform.InferenceIdentity(c.Request.Context(), secret, external)
+		}
+		scope.ExternalRequestID = reference
+		c.Request.Header.Del("X-External-Request-Id")
+		c.Request.Header.Del("X-Open-Platform-Account")
 		if err != nil {
 			AbortWithError(c, infraerrors.Code(err), infraerrors.Reason(err), infraerrors.Message(err))
 			return

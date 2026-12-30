@@ -82,7 +82,7 @@ func (h openPlatformHandler) updateAccount(c *gin.Context, a service.OpenPlatfor
 
 func (h openPlatformHandler) accountWallet(c *gin.Context, a service.OpenPlatformApplication) {
 	id, _ := openPlatformID(c, "merchant_id")
-	wallet, err := h.platform.Wallet(c.Request.Context(), a.ID, id)
+	wallet, err := h.platform.MemberWallet(c.Request.Context(), a.ID, id)
 	openPlatformResult(c, wallet, err)
 }
 

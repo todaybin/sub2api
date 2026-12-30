@@ -162,8 +162,46 @@ func (r *userRepository) reservePoints(ctx context.Context, id string, userID, k
 		if amount <= 0 || amount > available {
 			return 0, service.ErrInsufficientPoints
 		}
-		_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at,open_platform_app_id,open_platform_wallet_id,external_user_id)
-			VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes',$7,$8,$9)`, id, userID, keyID, groupID, amount, rate, scope.AppID, scope.WalletID, scope.ExternalUserID)
+		if scope.GrantID == 0 {
+			// A wallet that opted into consent cannot fall back to a managed
+			// account key when its grant expires or is revoked.
+			rows, err = exec.QueryContext(ctx, `SELECT 1 FROM open_platform_wallets w JOIN open_platform_wallet_grants g ON g.app_id=w.app_id AND g.merchant_id=w.merchant_id WHERE w.id=$1 AND w.app_id=$2 LIMIT 1`, scope.WalletID, scope.AppID)
+			if err != nil {
+				return 0, err
+			}
+			restricted := rows.Next()
+			err = rows.Err()
+			_ = rows.Close()
+			if err != nil {
+				return 0, err
+			}
+			if restricted {
+				return 0, service.ErrInsufficientPoints
+			}
+		}
+		if scope.GrantID > 0 {
+			// The wallet lock above serializes admissions and settlements. Releases
+			// remove their holds by changing the reservation state.
+			rows, err = exec.QueryContext(ctx, `SELECT g.cap-g.spent >= $2::numeric + (SELECT COALESCE(SUM(amount),0) FROM points_reservations WHERE wallet_grant_id=g.id AND state IN ('active','pending'))
+           FROM open_platform_wallet_grants g JOIN open_platform_wallets w ON w.app_id=g.app_id AND w.merchant_id=g.merchant_id
+           WHERE g.id=$1 AND w.id=$3 AND g.app_id=$4 AND g.revoked_at IS NULL AND g.expires_at>now() AND g.access_until>now() FOR UPDATE OF g`, scope.GrantID, amount, scope.WalletID, scope.AppID)
+			if err != nil {
+				return 0, err
+			}
+			var allowed bool
+			if rows.Next() {
+				err = rows.Scan(&allowed)
+			}
+			_ = rows.Close()
+			if err != nil {
+				return 0, err
+			}
+			if !allowed {
+				return 0, service.ErrInsufficientPoints
+			}
+		}
+		_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at,open_platform_app_id,open_platform_wallet_id,external_user_id,external_request_id,wallet_grant_id)
+			VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes',$7,$8,$9,NULLIF($10,''),NULLIF($11::bigint,0))`, id, userID, keyID, groupID, amount, rate, scope.AppID, scope.WalletID, scope.ExternalUserID, scope.ExternalRequestID, scope.GrantID)
 		if err != nil {
 			return 0, err
 		}

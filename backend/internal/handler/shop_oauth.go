@@ -239,6 +239,8 @@ func (h *PaymentHandler) RegisterShopOAuth(v1 *gin.RouterGroup, cache *redis.Cli
 	apps := owner.Group("/applications/:app_id")
 	access := hub.panelApplication(false)
 	hub.registerApplication(apps, access, false)
+	apps.GET("/inference-groups", access("app:read", hub.allowedGroups))
+	apps.PUT("/inference-group", access("app:read", hub.bindGroup))
 	apps.GET("/keys", access("app:read", hub.keys))
 	apps.POST("/keys", access("app:read", hub.keys))
 	apps.DELETE("/keys/:key_id", access("app:read", hub.revokeKey))

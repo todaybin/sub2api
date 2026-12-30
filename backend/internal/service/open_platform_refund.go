@@ -43,13 +43,13 @@ func (s *PaymentService) executeOpenPlatformRefund(ctx context.Context, p *Refun
 		var appID int64
 		var points string
 		if err := openPlatformOne(ctx, db, `UPDATE open_platform_recharge_orders SET refund_held=true,refund_query_due_at=now()+interval '2 minutes'
-			WHERE order_id=$1 AND credited_at IS NOT NULL AND NOT refund_held RETURNING app_id,points::text`,
+			WHERE order_id=$1 AND credited_at IS NOT NULL AND NOT allocation_pending AND NOT refund_held RETURNING app_id,points::text`,
 			[]any{p.OrderID}, &appID, &points); err != nil {
 			return err
 		}
 		var walletID int64
 		err = openPlatformOne(ctx, db, `UPDATE open_platform_wallets SET reserved=reserved+$2::numeric
-			WHERE app_id=$1 AND merchant_id IS NULL AND balance-reserved >= $2::numeric RETURNING id`, []any{appID, points}, &walletID)
+			WHERE app_id=$1 AND merchant_id IS NOT DISTINCT FROM (SELECT target_merchant_id FROM open_platform_recharge_orders WHERE order_id=$3) AND balance-reserved >= $2::numeric RETURNING id`, []any{appID, points, p.OrderID}, &walletID)
 		if err == errOpenPlatformNotFound {
 			return errOpenPlatformFunds
 		}
@@ -137,7 +137,7 @@ func finishOpenPlatformRefund(ctx context.Context, db *dbent.Client, orderID int
 	}
 	var walletID int64
 	err = openPlatformOne(ctx, db, `UPDATE open_platform_wallets SET reserved=reserved-$2::numeric
-		WHERE app_id=$1 AND merchant_id IS NULL AND reserved >= $2::numeric RETURNING id`, []any{appID, points}, &walletID)
+		WHERE app_id=$1 AND merchant_id IS NOT DISTINCT FROM (SELECT target_merchant_id FROM open_platform_recharge_orders WHERE order_id=$3) AND reserved >= $2::numeric RETURNING id`, []any{appID, points, orderID}, &walletID)
 	if err != nil || !success {
 		return err
 	}

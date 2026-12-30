@@ -17,6 +17,12 @@ func (s *OpenPlatform) CheckPortalOwner(ctx context.Context, owner int64, extern
 	if owner <= 0 || !IsPortalPersonalAccount(external) {
 		return errOpenPlatformInvalid
 	}
-	var id int64
-	return openPlatformOne(ctx, s.db, "SELECT id FROM users WHERE id=$1 AND external_id=$2 AND role='user' AND status='active' AND deleted_at IS NULL", []any{owner, external}, &id)
+	id, err := s.PlatformOwner(ctx, external)
+	if err != nil {
+		return err
+	}
+	if id != owner {
+		return errOpenPlatformNotFound
+	}
+	return nil
 }

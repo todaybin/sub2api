@@ -1,5 +1,11 @@
 # 套餐、支付二维码与到账
 
+## 指定会员子钱包
+
+使用 `merchant` 应用为第三方专用账号充值时，后端在创建订单时额外提交 `auto_allocate: true`、`merchant_id` 和原 `external_user_id`。应用密钥须同时具有 `recharge` 和 `points:transfer` 权限。建议同时传入套餐接口原样返回的字符串 `expected_price` 和 `expected_points`，下单时再次核对价格和积分。商户单号与收款目标不可变。将响应的站内 `checkout_url` 置于 AI 站域名下，由会员在 AI 站收银台支付。
+
+支付成功后，同一事务先给应用总钱包入账，再划拨到指定子钱包。若应用或目标停用，积分会冻结在总钱包，订单返回 `allocation_pending: true`。恢复后用原订单的 `verify` 接口重试。请结合 `credited_at`、`allocation_pending` 和退款状态判断结果，不要再次划拨或在本地重复发放积分。退款只冻结并扣回原目标钱包积分，余额不足时先人工处理。
+
 ## 从在售套餐创建订单
 
 管理员可在系统支付设置开启「仅允许接口下单」。开启后，第三方服务端必须使用有 `recharge` 权限的应用密钥创建订单。用户中心仍可查询已有订单，付款人可继续使用已生成的收银台。个人充值、订阅购买和登录会话创建订单会返回 HTTP 403，业务原因是 `PAYMENT_API_ONLY`。

@@ -988,3 +988,17 @@ func TestSelectAccountWithLoadAwareness_StickyReadReuse(t *testing.T) {
 		require.Equal(t, int64(1), cache.getCalls.Load())
 	})
 }
+
+func TestOpenPlatformApplicationCatalogCache(t *testing.T) {
+	ctx := context.Background()
+	group := int64(42)
+	repo := &modelsListAccountRepoStub{byGroup: map[int64][]Account{group: {{ID: 1, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"mine": "mine"}}}}}}
+	svc := &GatewayService{accountRepo: repo, modelsListCache: gocache.New(time.Minute, 0), modelsListCacheTTL: time.Minute}
+	svc.modelsListCache.Set(modelsListCacheKey(&group, PlatformOpenAI), []string{"public"}, time.Minute)
+	require.Empty(t, svc.GetApplicationModels(ctx, nil, PlatformOpenAI))
+	require.Equal(t, []string{"mine"}, svc.GetApplicationModels(ctx, &group, PlatformOpenAI))
+	require.Equal(t, []string{"public"}, svc.GetAvailableModels(ctx, &group, PlatformOpenAI))
+	repo.byGroup[group] = nil
+	svc.InvalidateAvailableModelsCache(&group, PlatformOpenAI)
+	require.Empty(t, svc.GetApplicationModels(ctx, &group, PlatformOpenAI))
+}

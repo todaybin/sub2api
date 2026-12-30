@@ -16,6 +16,618 @@
     }
   ],
   "paths": {
+    "/api/v1/open-platform/oauth2/applications": {
+      "get": {
+        "summary": "按授权用户查询模型应用",
+        "operationId": "get_api_v1_open_platform_oauth2_applications",
+        "security": [
+          {
+            "platformOAuth2": [
+              "openid",
+              "profile",
+              "sub2api:applications:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DelegatedApplication"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "创建模型应用",
+        "operationId": "post_api_v1_open_platform_oauth2_applications",
+        "security": [
+          {
+            "platformOAuth2": [
+              "openid",
+              "profile",
+              "sub2api:applications:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegatedApplication"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "merchant"
+                    ]
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "app:read",
+                        "inference",
+                        "recharge",
+                        "merchants:manage",
+                        "points:transfer",
+                        "usage:read",
+                        "webhook:manage"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/open-platform/oauth2/applications/{app_id}": {
+      "patch": {
+        "summary": "编辑名称和接口权限",
+        "operationId": "patch_api_v1_open_platform_oauth2_applications_app_id",
+        "security": [
+          {
+            "platformOAuth2": [
+              "openid",
+              "profile",
+              "sub2api:applications:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegatedApplication"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "app:read",
+                        "inference",
+                        "recharge",
+                        "merchants:manage",
+                        "points:transfer",
+                        "usage:read",
+                        "webhook:manage"
+                      ]
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "minProperties": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}": {
+      "patch": {
+        "summary": "编辑应用",
+        "operationId": "patch_api_v1_user_open_platform_applications_app_id",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Application"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "app:read",
+                        "inference",
+                        "recharge",
+                        "merchants:manage",
+                        "points:transfer",
+                        "usage:read",
+                        "webhook:manage"
+                      ]
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "minProperties": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/activate": {
+      "post": {
+        "summary": "立即开通待审应用",
+        "operationId": "post_api_v1_user_open_platform_applications_app_id_activate",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/inference-groups": {
+      "get": {
+        "summary": "已授权专属分组",
+        "operationId": "get_api_v1_user_open_platform_applications_app_id_inference_groups",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/InferenceGroup"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/keys/{key_id}/reveal": {
+      "post": {
+        "summary": "仅本人查看完整密钥，禁止缓存",
+        "operationId": "post_api_v1_user_open_platform_applications_app_id_keys_key_id_reveal",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "secret": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "secret"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/open-platform/applications/{app_id}/keys/{key_id}/models": {
+      "get": {
+        "summary": "查看专属模型",
+        "operationId": "get_api_v1_user_open_platform_applications_app_id_keys_key_id_models",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/open-platform/app": {
       "get": {
         "summary": "当前应用",
@@ -6489,7 +7101,7 @@
         ]
       },
       "post": {
-        "summary": "提交应用申请",
+        "summary": "创建并立即开通应用",
         "operationId": "post__api_v1_user_open_platform_applications",
         "tags": [
           "用户中心"
@@ -8043,6 +8655,9 @@
         "security": [
           {
             "applicationKey": []
+          },
+          {
+            "walletAccess": []
           }
         ],
         "responses": {
@@ -8091,6 +8706,26 @@
               ]
             },
             "description": "仅解码一次"
+          },
+          {
+            "in": "header",
+            "name": "X-Open-Platform-Account",
+            "schema": {
+              "enum": [
+                "external"
+              ],
+              "type": "string"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
+          },
+          {
+            "in": "header",
+            "name": "X-External-Request-Id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
           }
         ],
         "requestBody": {
@@ -11649,6 +12284,9 @@
         "security": [
           {
             "applicationKey": []
+          },
+          {
+            "walletAccess": []
           }
         ],
         "responses": {
@@ -11697,6 +12335,26 @@
               ]
             },
             "description": "仅解码一次"
+          },
+          {
+            "in": "header",
+            "name": "X-Open-Platform-Account",
+            "schema": {
+              "enum": [
+                "external"
+              ],
+              "type": "string"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
+          },
+          {
+            "in": "header",
+            "name": "X-External-Request-Id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
           }
         ],
         "x-required-scope": "inference"
@@ -11783,6 +12441,9 @@
         "security": [
           {
             "applicationKey": []
+          },
+          {
+            "walletAccess": []
           }
         ],
         "responses": {
@@ -11831,6 +12492,26 @@
               ]
             },
             "description": "仅解码一次"
+          },
+          {
+            "in": "header",
+            "name": "X-Open-Platform-Account",
+            "schema": {
+              "enum": [
+                "external"
+              ],
+              "type": "string"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
+          },
+          {
+            "in": "header",
+            "name": "X-External-Request-Id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "description": "账号路由仅用于应用密钥。委托访问不得指定其他账号。"
           }
         ],
         "requestBody": {
@@ -15941,6 +16622,79 @@
             }
           }
         ]
+      },
+      "put": {
+        "summary": "绑定专属分组",
+        "operationId": "put_api_v1_user_open_platform_applications_app_id_inference_group",
+        "security": [
+          {
+            "platformJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "group_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "group_id"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/login": {
@@ -16551,6 +17305,417 @@
         ],
         "description": "先创建语音会话，使用返回的 executionPath 及一次性票据。"
       }
+    },
+    "/api/v1/open-platform/wallet-links": {
+      "post": {
+        "summary": "发起原钱包关联或限额委托",
+        "operationId": "post__api_v1_open_platform_wallet_links",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "ticket": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ticket"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "merchant_id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "external_user_id": {
+                    "type": "string"
+                  },
+                  "delegated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "merchant_id",
+                  "external_user_id"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/open-platform/wallet-links/complete": {
+      "post": {
+        "summary": "用一次性关联码确认原钱包",
+        "operationId": "post__api_v1_open_platform_wallet_links/complete",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "account_no": {
+                          "type": "string"
+                        },
+                        "access_token": {
+                          "type": "string"
+                        },
+                        "refresh_token": {
+                          "type": "string"
+                        },
+                        "access_until": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "account_no"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "merchant_id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "external_user_id": {
+                    "type": "string"
+                  },
+                  "delegated": {
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "merchant_id",
+                  "external_user_id",
+                  "code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/open-platform/wallet-links/refresh": {
+      "post": {
+        "summary": "轮换子钱包委托令牌",
+        "operationId": "post__api_v1_open_platform_wallet_links/refresh",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "account_no": {
+                          "type": "string"
+                        },
+                        "access_token": {
+                          "type": "string"
+                        },
+                        "refresh_token": {
+                          "type": "string"
+                        },
+                        "access_until": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "access_token",
+                        "refresh_token",
+                        "access_until",
+                        "expires_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "refresh_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/open-platform/my-wallet": {
+      "get": {
+        "summary": "委托钱包余额",
+        "operationId": "get__api_v1_open_platform_my_wallet",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "walletAccess": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Wallet"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read"
+      }
+    },
+    "/api/v1/open-platform/my-usage": {
+      "get": {
+        "summary": "委托钱包用量",
+        "operationId": "get__api_v1_open_platform_my_usage",
+        "tags": [
+          "第三方管理"
+        ],
+        "security": [
+          {
+            "walletAccess": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Usage"
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，400 参数或可用积分，401 密钥，403 权限，404 归属，409 业务编号冲突，429 限流，503 依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "app:read",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
     }
   },
   "webhooks": {
@@ -16604,6 +17769,22 @@
   },
   "components": {
     "securitySchemes": {
+      "platformOAuth2": {
+        "type": "oauth2",
+        "description": "指定审核通过的 client_id，使用 PKCE S256。有效期 7200 秒。",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://platform.zoomtk.com/openapi/v2/authorize",
+            "tokenUrl": "https://platform.zoomtk.com/openapi/v2/token",
+            "scopes": {
+              "openid": "登录",
+              "profile": "基本资料",
+              "sub2api:applications:read": "获取应用列表",
+              "sub2api:applications:write": "创建和编辑应用名称或权限"
+            }
+          }
+        }
+      },
       "applicationKey": {
         "type": "http",
         "scheme": "bearer",
@@ -16623,9 +17804,76 @@
         "type": "http",
         "scheme": "bearer",
         "description": "创建语音会话返回的一次性票据，60 秒内兑换。"
+      },
+      "walletAccess": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "限时子钱包委托访问令牌，仅限模型列表、对话、Responses 和本人钱包及用量。"
       }
     },
     "schemas": {
+      "DelegatedApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "merchant"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "rejected",
+              "disabled"
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "app:read",
+                "inference",
+                "recharge",
+                "merchants:manage",
+                "points:transfer",
+                "usage:read",
+                "webhook:manage"
+              ]
+            }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "masked_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "mode",
+          "status",
+          "permissions",
+          "version",
+          "masked_key"
+        ]
+      },
       "ExternalAccount": {
         "type": "object",
         "properties": {
@@ -16824,6 +18072,29 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "app:read",
+                "inference",
+                "recharge",
+                "merchants:manage",
+                "points:transfer",
+                "usage:read",
+                "webhook:manage"
+              ]
+            }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "masked_key": {
+            "type": "string"
           }
         },
         "required": [
@@ -16862,6 +18133,22 @@
               "shared",
               "merchant"
             ]
+          },
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "app:read",
+                "inference",
+                "recharge",
+                "merchants:manage",
+                "points:transfer",
+                "usage:read",
+                "webhook:manage"
+              ]
+            }
           }
         },
         "required": [
@@ -16897,6 +18184,10 @@
             "examples": [
               "100.00000000"
             ]
+          },
+          "account_no": {
+            "type": "string",
+            "description": "已关联的专用账号钱包可返回统一账号号"
           }
         },
         "required": [
@@ -17181,6 +18472,20 @@
             "examples": [
               " 客户+%20 "
             ]
+          },
+          "merchant_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "auto_allocate": {
+            "type": "boolean"
+          },
+          "expected_price": {
+            "type": "string"
+          },
+          "expected_points": {
+            "type": "string"
           }
         },
         "required": [
@@ -17288,6 +18593,14 @@
           },
           "checkout_url": {
             "type": "string"
+          },
+          "merchant_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "allocation_pending": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -17638,6 +18951,12 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "masked_key": {
+            "type": "string"
+          },
+          "can_reveal": {
+            "type": "boolean"
           }
         },
         "required": [

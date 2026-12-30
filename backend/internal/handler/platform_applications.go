@@ -1,0 +1,226 @@
+// 版权所有 (c) 2026 WorkMesh。保留所有权利。
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ConfigureApplicationCatalog 复用网关的真实模型目录和路由分组。
+func (h *PaymentHandler) ConfigureApplicationCatalog(g *GatewayHandler, k *service.APIKeyService) {
+	if h != nil {
+		h.catalog = g
+		h.routeKeys = k
+	}
+}
+
+type delegatedGrant struct {
+	Client   string `json:"client_id"`
+	Scope    string `json:"scope"`
+	External string `json:"external_id"`
+	Audience string `json:"audience"`
+}
+
+func (g delegatedGrant) allows(method string) bool {
+	if g.Audience != "sub2api" || g.Client == "" || !service.IsPortalPersonalAccount(g.External) {
+		return false
+	}
+	var scope string
+	switch method {
+	case "GET":
+		scope = "sub2api:applications:read"
+	case "POST", "PATCH":
+		scope = "sub2api:applications:write"
+	default:
+		return false
+	}
+	return slices.Contains(strings.Fields(g.Scope), scope)
+}
+
+var introspectionClient = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func delegatedIdentity(c *gin.Context) (delegatedGrant, bool) {
+	var g delegatedGrant
+	c.Header("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !ok || len(token) != 43 || len(c.Request.Header.Values("Authorization")) != 1 {
+		response.ErrorWithDetails(c, 401, "请重新登录", "INVALID_TOKEN", nil)
+		return g, false
+	}
+	unavailable := func() (delegatedGrant, bool) {
+		response.ErrorWithDetails(c, 503, "平台授权服务暂不可用", "AUTHORIZATION_UNAVAILABLE", nil)
+		return g, false
+	}
+	key := os.Getenv("ZOOMTK_SUB2API_INTROSPECTION_SECRET")
+	if len(key) < 32 {
+		return unavailable()
+	}
+	req, err := http.NewRequestWithContext(c.Request.Context(), "POST", platformAPI+"/sub2api/introspect", nil)
+	if err != nil {
+		return unavailable()
+	}
+	req.Header.Set("X-Sub2API-Service", key)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := introspectionClient.Do(req)
+	if err != nil {
+		return unavailable()
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 401 {
+		response.ErrorWithDetails(c, 401, "授权无效或已过期，请重新授权", "TOKEN_EXPIRED", nil)
+		return g, false
+	}
+	if res.StatusCode == 403 {
+		response.ErrorWithDetails(c, 403, "客户端没有 Sub2API 权限", "CLIENT_NOT_AUTHORIZED", nil)
+		return g, false
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&g) != nil {
+		return unavailable()
+	}
+	if !g.allows(c.Request.Method) {
+		response.ErrorWithDetails(c, 403, "缺少应用管理权限", "INSUFFICIENT_SCOPE", nil)
+		return g, false
+	}
+	return g, true
+}
+
+func applicationSummary(a service.OpenPlatformApplication) gin.H {
+	return gin.H{"id": a.ID, "name": a.Name, "mode": a.Mode, "status": a.Status, "permissions": a.Permissions, "masked_key": a.MaskedKey, "version": a.Version}
+}
+
+// 该入口只收发应用元数据，不能复用商城或面板的密钥路由。
+func (h openPlatformHandler) delegatedApplications(c *gin.Context) {
+	g, ok := delegatedIdentity(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	owner, err := h.platform.PlatformOwner(ctx, g.External)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	var a service.OpenPlatformApplication
+	switch c.Request.Method {
+	case "GET":
+		rows, e := h.platform.ListApplications(ctx, owner, openPlatformCursor(c, "before"))
+		if e != nil {
+			response.ErrorFrom(c, e)
+			return
+		}
+		out := make([]gin.H, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, applicationSummary(row))
+		}
+		response.Success(c, out)
+		return
+	case "POST":
+		var in struct {
+			Name        string   `json:"name"`
+			Mode        string   `json:"mode"`
+			Permissions []string `json:"permissions"`
+		}
+		if !openPlatformBody(c, &in) {
+			return
+		}
+		if in.Mode == "" {
+			in.Mode = "shared"
+		}
+		a, err = h.platform.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner, Name: in.Name, Mode: in.Mode, Permissions: in.Permissions, SourceClient: g.Client, CreationID: c.GetHeader("Idempotency-Key")}, false)
+	case "PATCH":
+		id, ok := openPlatformID(c, "app_id")
+		if !ok {
+			return
+		}
+		var in service.ApplicationEdit
+		if !openPlatformBody(c, &in) {
+			return
+		}
+		a, err = h.platform.EditApplication(ctx, owner, id, in)
+	default:
+		c.AbortWithStatus(405)
+		return
+	}
+	openPlatformResult(c, applicationSummary(a), err)
+}
+func (h openPlatformHandler) editApplication(c *gin.Context, a service.OpenPlatformApplication) {
+	var in service.ApplicationEdit
+	if !openPlatformBody(c, &in) {
+		return
+	}
+	updated, e := h.platform.EditApplication(c.Request.Context(), a.OwnerID, a.ID, in)
+	openPlatformResult(c, updated, e)
+}
+func (h openPlatformHandler) activateApplication(c *gin.Context, a service.OpenPlatformApplication) {
+	openPlatformResult(c, nil, h.platform.ActivateApplication(c.Request.Context(), a.OwnerID, a.ID))
+}
+func (h openPlatformHandler) allowedGroups(c *gin.Context, a service.OpenPlatformApplication) {
+	rows, e := h.platform.InferenceGroups(c.Request.Context(), a.ID)
+	openPlatformResult(c, rows, e)
+}
+func (h openPlatformHandler) bindGroup(c *gin.Context, a service.OpenPlatformApplication) {
+	h.inferenceKey(c)
+}
+func (h openPlatformHandler) reveal(c *gin.Context, a service.OpenPlatformApplication) {
+	c.Header("Cache-Control", "no-store")
+	id, ok := openPlatformID(c, "key_id")
+	if !ok {
+		return
+	}
+	secret, err := h.platform.RevealApplicationKey(c.Request.Context(), a.OwnerID, a.ID, id)
+	openPlatformResult(c, gin.H{"secret": secret}, err)
+}
+func (h openPlatformHandler) keyModels(c *gin.Context, a service.OpenPlatformApplication) {
+	id, ok := openPlatformID(c, "key_id")
+	if !ok {
+		return
+	}
+	rows, e := h.applicationModels(c.Request.Context(), a, id)
+	openPlatformResult(c, rows, e)
+}
+func (h openPlatformHandler) applicationModels(ctx context.Context, a service.OpenPlatformApplication, id int64) ([]string, error) {
+	if h.catalog == nil || h.routeKeys == nil || a.InferenceKeyID == nil || a.InferenceGroupID == nil {
+		return nil, service.ErrGroupNotAllowed
+	}
+	if err := h.platform.CheckModelKey(ctx, a, id); err != nil {
+		return nil, err
+	}
+	k, err := h.routeKeys.GetByID(ctx, *a.InferenceKeyID)
+	if err != nil {
+		return nil, err
+	}
+	if k == nil || !k.IsActive() || k.UserID != a.OwnerID || k.Group == nil || k.Group.ID != *a.InferenceGroupID || !k.Group.IsExclusive {
+		return nil, service.ErrGroupNotAllowed
+	}
+	return h.catalog.ApplicationModelIDs(ctx, k.Group), nil
+}
+
+// ApplicationModelIDs 为应用面板、公开目录和推理准入提供同一份专属模型列表。
+func (h *GatewayHandler) ApplicationModelIDs(ctx context.Context, g *service.Group) []string {
+	if g == nil || !g.IsExclusive {
+		return []string{}
+	}
+	var ids []string
+	if g.Platform == service.PlatformComposite {
+		ids = h.compositeCatalog(ctx, &g.ID, "", true, true)
+	} else {
+		ids = h.gatewayService.GetApplicationModels(ctx, &g.ID, g.Platform)
+	}
+	if g.Platform == service.PlatformAnthropic && len(ids) > 0 {
+		ids = h.gatewayService.ExpandAnthropicLongContextModels(ctx, g, ids)
+	}
+	if g.ModelAllowlistEnabled() {
+		ids = g.ModelAllowlist.FilterForListing(ids)
+	}
+	filter := h.gatewayService.ChannelModelFilter(ctx, &g.ID)
+	return append([]string{}, filter.FilterIDs(ids)...)
+}

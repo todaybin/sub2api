@@ -50,6 +50,7 @@ func (openPlatformTestLoadBalancer) SelectInstance(context.Context, string, paym
 }
 
 func TestOpenPlatformPostgresTransactions(t *testing.T) {
+	t.Setenv("SUB2API_APPLICATION_KEY_ENCRYPTION_KEY", strings.Repeat("af", 32))
 	dsn := os.Getenv("SUB2API_OPEN_PLATFORM_TEST_DSN")
 	if dsn == "" {
 		t.Skip("需要独立的开放平台测试数据库")
@@ -88,6 +89,12 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 	require.NoError(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:42"))
 	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:43"))
 	require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:team:workmesh:user:42"))
+	t.Run("统一身份开启时不能用未关联的旧映射", func(t *testing.T) {
+		t.Setenv("SUB2API_UCENTER_ENABLED", "1")
+		_, e := hub.PlatformOwner(ctx, "workmesh:test:personal:workmesh:user:42")
+		require.Error(t, e)
+		require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:42"))
+	})
 	t.Run("ucenter", func(t *testing.T) { testUCenterGrant(t, ctx, client, hub, owner.ID) })
 	t.Run("ucenter_preprovision", func(t *testing.T) { testUCenterPreprovision(t, ctx, client, hub) })
 	child, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
@@ -177,7 +184,9 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 	require.Equal(t, "0.00000000", personal)
 
 	t.Run("批量图片冻结结算及隔离", func(t *testing.T) {
-		group, err := client.Group.Create().SetName("开放平台测试积分组").SetPlatform("openai").SetAllowPointsBilling(true).SetPointsPerUsd(100).Save(ctx)
+		group, err := client.Group.Create().SetName("开放平台测试积分组").SetIsExclusive(true).SetPlatform("openai").SetAllowPointsBilling(true).SetPointsPerUsd(100).Save(ctx)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, "INSERT INTO user_allowed_groups(user_id,group_id) VALUES($1,$2)", owner.ID, group.ID)
 		require.NoError(t, err)
 		groups, err := hub.InferenceGroups(ctx, app.ID)
 		require.NoError(t, err)
@@ -473,81 +482,109 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Equal(t, "cancelled", deliveries[0].Status)
 	})
 
-	t.Run("退款冻结及重启查单", func(t *testing.T) {
-		var succeeded atomic.Bool
-		var refunds atomic.Int32
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			if r.Method == http.MethodPost && r.URL.Path == "/v1/refunds" {
-				refunds.Add(1)
-				require.NoError(t, r.ParseForm())
-				require.Equal(t, "pi_open_platform", r.Form.Get("payment_intent"))
-				require.Equal(t, "1000", r.Form.Get("amount"))
-				fmt.Fprint(w, `{"id":"re_open_platform","object":"refund","status":"pending","amount":1000,"currency":"cny"}`)
-				return
+	for _, targeted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("退款冻结及重启查单/子钱包=%t", targeted), func(t *testing.T) {
+			var target int64
+			suffix := fmt.Sprint(targeted)
+			if targeted {
+				m, e := hub.CreateAccount(ctx, app.ID, service.OpenPlatformAccountInput{ExternalUserID: uuid.NewString()})
+				require.NoError(t, e)
+				target = m.ID
+				_, e = hub.SetAccountEnabled(ctx, app.ID, target, false)
+				require.NoError(t, e)
 			}
-			if r.Method == http.MethodGet && r.URL.Path == "/v1/refunds/re_open_platform" {
-				status := "pending"
-				if succeeded.Load() {
-					status = "succeeded"
+			var succeeded atomic.Bool
+			var refunds atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPost && r.URL.Path == "/v1/refunds" {
+					refunds.Add(1)
+					require.NoError(t, r.ParseForm())
+					require.Equal(t, "pi_open_platform", r.Form.Get("payment_intent"))
+					require.Equal(t, "1000", r.Form.Get("amount"))
+					fmt.Fprint(w, `{"id":"re_open_platform","object":"refund","status":"pending","amount":1000,"currency":"cny"}`)
+					return
 				}
-				fmt.Fprintf(w, `{"id":"re_open_platform","object":"refund","status":%q,"amount":1000,"currency":"cny"}`, status)
-				return
+				if r.Method == http.MethodGet && r.URL.Path == "/v1/refunds/re_open_platform" {
+					status := "pending"
+					if succeeded.Load() {
+						status = "succeeded"
+					}
+					fmt.Fprintf(w, `{"id":"re_open_platform","object":"refund","status":%q,"amount":1000,"currency":"cny"}`, status)
+					return
+				}
+				t.Errorf("意外支付请求 %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(400)
+			}))
+			defer server.Close()
+			previous := stripe.GetBackend(stripe.APIBackend)
+			stripe.SetBackend(stripe.APIBackend, stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{URL: stripe.String(server.URL), HTTPClient: server.Client(), MaxNetworkRetries: stripe.Int64(0)}))
+			defer stripe.SetBackend(stripe.APIBackend, previous)
+			config := service.NewPaymentConfigService(client, nil, []byte("0123456789abcdef0123456789abcdef"))
+			pay := service.NewPaymentService(client, nil, openPlatformTestLoadBalancer{}, nil, nil, config, nil, nil, nil)
+			pkg, err := hub.SavePackage(ctx, 0, service.OpenPlatformPackage{Name: "退款套餐", Price: "10", Currency: "CNY", Points: "100", Enabled: true})
+			require.NoError(t, err)
+			inst, err := client.PaymentProviderInstance.Create().SetName("退款测试" + suffix).SetProviderKey("stripe").SetConfig("{}").SetSupportedTypes("stripe").SetEnabled(true).SetRefundEnabled(true).Save(ctx)
+			require.NoError(t, err)
+			order, err := client.PaymentOrder.Create().SetUserID(owner.ID).SetUserEmail(owner.Email).SetUserName("退款测试").
+				SetAmount(10).SetPayAmount(10).SetRechargeCode("refund-app-order" + suffix).SetOutTradeNo("refund-app-order" + suffix).
+				SetPaymentType("stripe").SetPaymentTradeNo("pi_open_platform").SetOrderType("app_points").
+				SetStatus(service.OrderStatusPaid).SetPaidAt(time.Now()).SetExpiresAt(time.Now().Add(time.Hour)).
+				SetClientIP("127.0.0.1").SetSrcHost("example.com").SetProviderInstanceID(fmt.Sprint(inst.ID)).Save(ctx)
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, `INSERT INTO open_platform_recharge_orders(order_id,app_id,package_id,package_name,merchant_order_no,currency,points,site_origin)
+   VALUES($1,$2,$3,$4,$5,'CNY',100,'https://example.com')`, order.ID, app.ID, pkg.ID, pkg.Name, "refund-order"+suffix)
+			require.NoError(t, err)
+			if targeted {
+				_, err = db.ExecContext(ctx, "UPDATE open_platform_recharge_orders SET target_merchant_id=$1 WHERE order_id=$2", target, order.ID)
 			}
-			t.Errorf("意外支付请求 %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(400)
-		}))
-		defer server.Close()
-		previous := stripe.GetBackend(stripe.APIBackend)
-		stripe.SetBackend(stripe.APIBackend, stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{URL: stripe.String(server.URL), HTTPClient: server.Client(), MaxNetworkRetries: stripe.Int64(0)}))
-		defer stripe.SetBackend(stripe.APIBackend, previous)
-		config := service.NewPaymentConfigService(client, nil, []byte("0123456789abcdef0123456789abcdef"))
-		pay := service.NewPaymentService(client, nil, openPlatformTestLoadBalancer{}, nil, nil, config, nil, nil, nil)
-		pkg, err := hub.SavePackage(ctx, 0, service.OpenPlatformPackage{Name: "退款套餐", Price: "10", Currency: "CNY", Points: "100", Enabled: true})
-		require.NoError(t, err)
-		inst, err := client.PaymentProviderInstance.Create().SetName("退款测试").SetProviderKey("stripe").SetConfig("{}").SetSupportedTypes("stripe").SetEnabled(true).SetRefundEnabled(true).Save(ctx)
-		require.NoError(t, err)
-		order, err := client.PaymentOrder.Create().SetUserID(owner.ID).SetUserEmail(owner.Email).SetUserName("退款测试").
-			SetAmount(10).SetPayAmount(10).SetRechargeCode("refund-app-order").SetOutTradeNo("refund-app-order").
-			SetPaymentType("stripe").SetPaymentTradeNo("pi_open_platform").SetOrderType("app_points").
-			SetStatus(service.OrderStatusPaid).SetPaidAt(time.Now()).SetExpiresAt(time.Now().Add(time.Hour)).
-			SetClientIP("127.0.0.1").SetSrcHost("example.com").SetProviderInstanceID(fmt.Sprint(inst.ID)).Save(ctx)
-		require.NoError(t, err)
-		_, err = db.ExecContext(ctx, `INSERT INTO open_platform_recharge_orders(order_id,app_id,package_id,package_name,merchant_order_no,currency,points,site_origin)
-   VALUES($1,$2,$3,$4,'refund-order','CNY',100,'https://example.com')`, order.ID, app.ID, pkg.ID, pkg.Name)
-		require.NoError(t, err)
-		require.NoError(t, pay.RetryFulfillment(ctx, order.ID))
-		balance, err := hub.Wallet(ctx, app.ID, 0)
-		require.NoError(t, err)
-		result, err := pay.RefundOpenPlatformRecharge(ctx, order.ID, "测试恢复退款")
-		require.NoError(t, err)
-		require.False(t, result.Success)
-		held, err := hub.Wallet(ctx, app.ID, 0)
-		require.NoError(t, err)
-		require.Equal(t, "100.00000000", held.Reserved)
-		require.Equal(t, balance.Balance, held.Balance)
-		var audits int
-		require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM payment_audit_logs WHERE order_id=$1 AND action='REFUND_PENDING'", fmt.Sprint(order.ID)).Scan(&audits))
-		require.Equal(t, 1, audits)
-		restarted := service.NewPaymentService(client, nil, openPlatformTestLoadBalancer{}, nil, nil, config, nil, nil, nil)
-		result, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
-		require.NoError(t, err)
-		require.False(t, result.Success)
-		succeeded.Store(true)
-		result, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
-		require.NoError(t, err)
-		require.True(t, result.Success)
-		_, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
-		require.Error(t, err)
-		require.Equal(t, int32(1), refunds.Load())
-		final, err := hub.Wallet(ctx, app.ID, 0)
-		require.NoError(t, err)
-		require.Equal(t, "0.00000000", final.Reserved)
-		require.Equal(t, balance.Balance, decimal.RequireFromString(final.Balance).Add(decimal.NewFromInt(100)).StringFixed(8))
-		stored, err := client.PaymentOrder.Get(ctx, order.ID)
-		require.NoError(t, err)
-		require.Equal(t, service.OrderStatusRefunded, stored.Status)
-	})
+			require.NoError(t, err)
+			require.NoError(t, pay.RetryFulfillment(ctx, order.ID))
+			if targeted {
+				wait, e := hub.RechargeOrder(ctx, app.ID, order.ID, "")
+				require.NoError(t, e)
+				require.True(t, wait.AllocationPending)
+				_, e = hub.SetAccountEnabled(ctx, app.ID, target, true)
+				require.NoError(t, e)
+				wait, e = pay.VerifyOpenPlatformRecharge(ctx, app.ID, order.ID)
+				require.NoError(t, e)
+				require.False(t, wait.AllocationPending)
+				var count int
+				require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM open_platform_transfers WHERE merchant_id=$1", target).Scan(&count))
+				require.Equal(t, 1, count)
+			}
+			balance, err := hub.Wallet(ctx, app.ID, target)
+			require.NoError(t, err)
+			result, err := pay.RefundOpenPlatformRecharge(ctx, order.ID, "测试恢复退款")
+			require.NoError(t, err)
+			require.False(t, result.Success)
+			held, err := hub.Wallet(ctx, app.ID, target)
+			require.NoError(t, err)
+			require.Equal(t, "100.00000000", held.Reserved)
+			require.Equal(t, balance.Balance, held.Balance)
+			var audits int
+			require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM payment_audit_logs WHERE order_id=$1 AND action='REFUND_PENDING'", fmt.Sprint(order.ID)).Scan(&audits))
+			require.Equal(t, 1, audits)
+			restarted := service.NewPaymentService(client, nil, openPlatformTestLoadBalancer{}, nil, nil, config, nil, nil, nil)
+			result, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
+			require.NoError(t, err)
+			require.False(t, result.Success)
+			succeeded.Store(true)
+			result, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			_, err = restarted.QueryAndFinalizeRefund(ctx, order.ID)
+			require.Error(t, err)
+			require.Equal(t, int32(1), refunds.Load())
+			final, err := hub.Wallet(ctx, app.ID, target)
+			require.NoError(t, err)
+			require.Equal(t, "0.00000000", final.Reserved)
+			require.Equal(t, balance.Balance, decimal.RequireFromString(final.Balance).Add(decimal.NewFromInt(100)).StringFixed(8))
+			stored, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, service.OrderStatusRefunded, stored.Status)
+		})
+	}
 	t.Run("套餐标价和人民币上架", func(t *testing.T) {
 		pkg, err := hub.SavePackagePricing(ctx, 0, "10.00", "1000")
 		require.NoError(t, err)
@@ -744,7 +781,8 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Error(t, hub.SetInferenceGroup(ctx, other.ID, group.ID))
 		_, err = db.ExecContext(ctx, "INSERT INTO user_allowed_groups(user_id,group_id) VALUES($1,$2)", owner.ID, group.ID)
 		require.NoError(t, err)
-		require.NoError(t, hub.SetInferenceGroup(ctx, shared.ID, public.ID))
+		require.Error(t, hub.SetInferenceGroup(ctx, shared.ID, public.ID))
+		require.NoError(t, hub.SetInferenceGroup(ctx, shared.ID, group.ID))
 		sharedKey, err := hub.IssueKey(ctx, shared.ID, "共享模式密钥", []string{"inference"})
 		require.NoError(t, err)
 		_, sharedScope, err := hub.InferenceIdentity(ctx, sharedKey.Secret, external)
@@ -759,7 +797,7 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Error(t, err)
 		_, err = hub.CreateAccount(ctx, app.ID, input)
 		require.Error(t, err)
-		require.NoError(t, hub.SetInferenceGroup(ctx, other.ID, public.ID))
+		require.Error(t, hub.SetInferenceGroup(ctx, other.ID, public.ID))
 		groups, err := hub.AccountGroups(ctx, other.ID)
 		require.NoError(t, err)
 		require.Empty(t, groups)
@@ -835,7 +873,7 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Error(t, err)
 		keys, err := hub.ListKeys(ctx, other.ID, 0)
 		require.NoError(t, err)
-		require.Len(t, keys, 1)
+		require.Len(t, keys, 2)
 		require.Error(t, hub.RevokeKey(ctx, other.ID, created.APIKey.ID))
 		require.Error(t, hub.RevokeAccountKey(ctx, app.ID, created.ID, created.APIKey.ID))
 		_, err = hub.Account(ctx, app.ID, created.ID)
@@ -863,6 +901,12 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Equal(t, first, replay)
 		require.Equal(t, "20.00000000", first.Total.Balance)
 
+		_, routed, e := hub.AccountInferenceIdentity(ctx, appKey.Secret, external, false)
+		require.NoError(t, e)
+		require.Equal(t, scope.WalletID, routed.WalletID)
+		_, _, e = hub.AccountInferenceIdentity(ctx, appKey.Secret, "", false)
+		require.Error(t, e)
+		scope.ExternalRequestID = "distinctReference"
 		appCtx := service.WithOpenPlatformBilling(ctx, scope)
 		billing := repository.NewUsageBillingRepository(client, db)
 		points := repository.NewUserRepository(client, db).(service.PointsRepository)
@@ -886,7 +930,10 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Len(t, events, 1)
 		var event service.OpenPlatformUsage
 		require.NoError(t, json.Unmarshal(events[0].Data, &event))
+		require.True(t, ledger[0].CreatedAt.Equal(event.CreatedAt))
+		event.CreatedAt = ledger[0].CreatedAt
 		require.Equal(t, ledger[0], event)
+		require.Contains(t, string(event.Metadata), "distinctReference")
 
 		speechStore := billing.(service.SpeechStore)
 		session := &service.SpeechSessionRecord{ID: "external-speech", RequestID: "external-speech", TicketHash: "external-ticket",
@@ -915,15 +962,141 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		summary, err := hub.UsageSummary(ctx, other.ID, external, "", nil, nil, scope.WalletID)
 		require.NoError(t, err)
 		require.EqualValues(t, 1, summary.Requests)
+
+		t.Run("原钱包关联、限额与轮换", func(t *testing.T) {
+			person, e := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetExternalID("platform:wallet:test").SetPasswordHash("test").Save(ctx)
+			require.NoError(t, e)
+			_, e = db.ExecContext(ctx, `INSERT INTO ucenter_user_links(global_uid,account_id,account_no,external_id,user_id,link_id,status,operation_id,accepted_at)
+            VALUES('7000000111',$1,'7000000111','platform:wallet:test',$2,$3,'active',$4,now())`, uuid.NewString(), person.ID, uuid.NewString(), uuid.NewString())
+			require.NoError(t, e)
+			family, e := hub.BeginUCSession(ctx, person.ID, uuid.NewString(), uuid.NewString())
+			require.NoError(t, e)
+			ticket, e := hub.StartWalletLink(ctx, other.ID, created.ID, external, true)
+			require.NoError(t, e)
+			_, e = hub.ConfirmWalletLink(ctx, person.ID, "local", ticket, "10", true)
+			require.Error(t, e)
+			_, e = hub.ConfirmWalletLink(ctx, person.ID, family, ticket, "0", true)
+			require.Error(t, e)
+			consent, e := hub.ConfirmWalletLink(ctx, person.ID, family, ticket, "10", true)
+			require.NoError(t, e)
+			_, e = hub.CompleteWalletLink(ctx, other.ID, created.ID, "wrong", consent.Code, true)
+			require.Error(t, e)
+			grant, e := hub.CompleteWalletLink(ctx, other.ID, created.ID, external, consent.Code, true)
+			require.NoError(t, e)
+			_, e = hub.CompleteWalletLink(ctx, other.ID, created.ID, external, consent.Code, true)
+			require.Error(t, e)
+			require.Equal(t, "7000000111", grant.AccountNo)
+			original, e := hub.MemberWallet(ctx, other.ID, created.ID)
+			require.NoError(t, e)
+			require.Equal(t, grant.AccountNo, original.AccountNo)
+			require.Equal(t, scope.WalletID, original.ID)
+			require.WithinDuration(t, time.Now().Add(30*24*time.Hour), grant.Expires, 5*time.Second)
+			rotated, e := hub.RotateWalletGrant(ctx, other.ID, grant.Refresh)
+			require.NoError(t, e)
+			_, e = hub.RotateWalletGrant(ctx, other.ID, grant.Refresh)
+			require.Error(t, e)
+			_, _, e = hub.WalletAccess(ctx, grant.Access, "inference")
+			require.Error(t, e)
+			_, auth, e := hub.WalletAccess(ctx, rotated.Access, "inference")
+			require.NoError(t, e)
+			require.Equal(t, scope.WalletID, auth.WalletID)
+			_, _, e = hub.AccountInferenceIdentity(ctx, appKey.Secret, external, false)
+			require.Error(t, e)
+			for _, route := range []string{"/v1/chat/completions", "/v1/responses", "/v1/images/generations"} {
+				router.POST(route, gin.HandlerFunc(gateway), func(c *gin.Context) {
+					access, ok := service.OpenPlatformBillingFromContext(c.Request.Context())
+					require.True(t, ok)
+					require.Equal(t, auth.GrantID, access.GrantID)
+					c.Status(http.StatusOK)
+				})
+				rec := request(http.MethodPost, route, rotated.Access, []byte(`{"stream":true}`))
+				if route == "/v1/images/generations" {
+					require.Equal(t, http.StatusForbidden, rec.Code)
+				} else {
+					require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				}
+			}
+			for _, route := range []string{"/v1/models", "/api/v1/open-platform/my-usage", "/api/v1/open-platform/my-wallet"} {
+				rec := request(http.MethodGet, route, rotated.Access, nil)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			}
+			require.NotEqual(t, http.StatusOK, request(http.MethodGet, "/api/v1/open-platform/wallet", rotated.Access, nil).Code)
+			delegated := service.WithOpenPlatformBilling(ctx, auth)
+			rate, e := points.ReservePoints(delegated, "under-limit", owner.ID, keyID, group.ID, 0.1)
+			require.NoError(t, e)
+			_, e = points.ReservePoints(delegated, "over-limit", owner.ID, keyID, group.ID, 0.01)
+			require.ErrorIs(t, e, service.ErrInsufficientPoints)
+			_, e = billing.Apply(delegated, &service.UsageBillingCommand{RequestID: "delegated-use", Model: "test", APIKeyID: keyID, UserID: owner.ID, BillingType: service.BillingTypePoints, PointsReservationID: "under-limit", PointsGroupID: group.ID, PointsPerUSD: rate, PointsCostUSD: 0.1})
+			require.NoError(t, e)
+			_, e = points.ReservePoints(delegated, "limit-reached", owner.ID, keyID, group.ID, 0.01)
+			require.ErrorIs(t, e, service.ErrInsufficientPoints)
+			mine, e := hub.LinkedWallets(ctx, person.ID)
+			require.NoError(t, e)
+			require.Len(t, mine, 1)
+			require.Equal(t, "10.00000000", mine[0].Spent)
+			_, e = hub.LinkedLedger(ctx, outsider.ID, other.ID, 0)
+			require.Error(t, e)
+			require.NoError(t, hub.RevokeWalletGrant(ctx, person.ID, auth.GrantID))
+			_, _, e = hub.AccountInferenceIdentity(ctx, appKey.Secret, external, false)
+			require.Error(t, e)
+			_, e = hub.RotateWalletGrant(ctx, other.ID, rotated.Refresh)
+			require.Error(t, e)
+			_, _, e = hub.WalletAccess(ctx, rotated.Access, "inference")
+			require.Error(t, e)
+		})
 	})
 
-	t.Run("审核及密钥撤销", func(t *testing.T) {
-		pending, err := hub.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner.ID, Name: "待审应用", Mode: "shared"}, false)
+	t.Run("待审应用仅本人可开通且重复操作不再签发", func(t *testing.T) {
+		for _, status := range []string{"pending", "disabled", "rejected"} {
+			var id int64
+			require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO open_platform_applications(owner_id,name,mode,status) VALUES($1,$2,'shared',$3) RETURNING id", outsider.ID, "历史应用"+status, status).Scan(&id))
+			require.Error(t, hub.ActivateApplication(ctx, owner.ID, id))
+			if status != "pending" {
+				require.Error(t, hub.ActivateApplication(ctx, outsider.ID, id))
+				continue
+			}
+			for i := 0; i < 2; i++ {
+				require.NoError(t, hub.ActivateApplication(ctx, outsider.ID, id))
+			}
+			keys, e := hub.ListKeys(ctx, id, 0)
+			require.NoError(t, e)
+			require.Len(t, keys, 1)
+			a, e := hub.Application(ctx, id, outsider.ID)
+			require.NoError(t, e)
+			require.Equal(t, "active", a.Status)
+			require.Nil(t, a.InferenceGroupID)
+			require.NotEmpty(t, a.MaskedKey)
+			secret, e := hub.RevealApplicationKey(ctx, outsider.ID, id, keys[0].ID)
+			require.NoError(t, e)
+			_, _, e = hub.InferenceIdentity(ctx, secret, "")
+			require.Error(t, e)
+			require.NoError(t, hub.RevokeKey(ctx, id, keys[0].ID))
+			_, e = hub.RevealApplicationKey(ctx, outsider.ID, id, keys[0].ID)
+			require.Error(t, e)
+		}
+	})
+	t.Run("自助开通及密钥撤销", func(t *testing.T) {
+		in := service.OpenPlatformApplicationInput{OwnerID: owner.ID, Name: "自助应用", Mode: "shared", CreationID: "one"}
+		pending, err := hub.CreateApplication(ctx, in, false)
 		require.NoError(t, err)
-		_, err = hub.IssueKey(ctx, pending.ID, "key", []string{"app:read"})
-		require.Error(t, err)
-		_, err = hub.SetApplicationStatus(ctx, pending.ID, "active", "approved")
-		require.NoError(t, err)
+		require.Equal(t, "active", pending.Status)
+		duplicate, e := hub.CreateApplication(ctx, in, false)
+		require.NoError(t, e)
+		require.Equal(t, pending.ID, duplicate.ID)
+		list, e := hub.ListKeys(ctx, pending.ID, 0)
+		require.NoError(t, e)
+		require.Len(t, list, 1)
+		require.Len(t, list[0].Scopes, 7)
+		secret, e := hub.RevealApplicationKey(ctx, owner.ID, pending.ID, list[0].ID)
+		require.NoError(t, e)
+		_, e = hub.RevealApplicationKey(ctx, outsider.ID, pending.ID, list[0].ID)
+		require.Error(t, e)
+		_, e = hub.EditApplication(ctx, owner.ID, pending.ID, service.ApplicationEdit{Permissions: []string{"app:read"}, Version: 1})
+		require.NoError(t, e)
+		_, e = hub.Authenticate(ctx, secret, "inference")
+		require.Error(t, e)
+		_, e = hub.EditApplication(ctx, owner.ID, pending.ID, service.ApplicationEdit{Permissions: []string{}, Version: 1})
+		require.Error(t, e)
 		key, err := hub.IssueKey(ctx, pending.ID, "key", []string{"app:read"})
 		require.NoError(t, err)
 		got, err := hub.Authenticate(ctx, key.Secret, "app:read")

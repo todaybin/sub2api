@@ -4,7 +4,7 @@
 
 使用 `PUT /billing-webhook` 保存 `{"url":"https://第三方域名/billing","enabled":true}`。首次启用或修改配置时保存响应中的 `secret`。后续查询仅返回地址及启用状态。更新配置会轮换签名密钥并取消旧配置下等待投递的任务。
 
-每个事件包括 `event_id`、`event_type`、`app_id`、`created_at`、`data`。类型包括 `usage.settled`、`recharge.credited`、`recharge.refunded`。
+每个事件包括 `event_id`、`event_type`、`app_id`、`created_at`、`data`。类型包括 `usage.settled`、`recharge.credited`、`recharge.allocated`、`recharge.refunded`。`recharge.credited` 可能带有 `allocation_pending: true`，表示已入总钱包但尚未划拨。待处理订单补划成功后发送 `recharge.allocated`。正常自动划拨随入账一起完成。
 
 新生成的 `usage.settled` 事件在 `data.wallet_type` 中标记扣款钱包。`merchant` 类型同时返回 `data.merchant_id` 和原始 `data.external_user_id`，用于识别直推子商户或第三方专用账号。`application` 类型对应总钱包；历史事件可能没有这些新增字段。
 

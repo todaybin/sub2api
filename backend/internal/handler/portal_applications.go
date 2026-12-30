@@ -10,7 +10,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"net/http"
-	"strings"
 )
 
 func (h openPlatformHandler) portalApplications(c *gin.Context) {
@@ -20,8 +19,13 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 	}
 	var in struct {
 		service.OpenPlatformApplicationInput
+		AppID      int64  `json:"app_id"`
+		KeyID      int64  `json:"key_id"`
+		GroupID    int64  `json:"group_id"`
+		Before     int64  `json:"before"`
+		Version    int64  `json:"version"`
 		ExternalID string `json:"external_id"`
-		Action     string `json:"action" binding:"required,oneof=list create"`
+		Action     string `json:"action" binding:"required,oneof=list create details edit activate issue bind revoke reveal models"`
 		RequestID  string `json:"request_id" binding:"omitempty,uuid"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
@@ -39,14 +43,54 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		openPlatformResult(c, apps, err)
 		return
 	}
-	if in.RequestID == "" || strings.TrimSpace(in.Purpose) == "" {
-		response.BadRequest(c, "请填写用途和请求编号")
+	if in.Action != "create" {
+		c.Header("Cache-Control", "no-store")
+		if in.AppID <= 0 {
+			response.BadRequest(c, "应用编号无效")
+			return
+		}
+		app, err := h.platform.Application(ctx, in.AppID, in.OwnerID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		result := gin.H{"ok": true}
+		switch in.Action {
+		case "activate":
+			err = h.platform.ActivateApplication(ctx, app.OwnerID, app.ID)
+		case "edit":
+			_, err = h.platform.EditApplication(ctx, app.OwnerID, app.ID, service.ApplicationEdit{Name: &in.Name, Permissions: in.Permissions, Version: in.Version})
+		case "details":
+			result["keys"], err = h.platform.ListKeys(ctx, app.ID, in.Before)
+			if err == nil {
+				result["groups"], err = h.platform.InferenceGroups(ctx, app.ID)
+			}
+		case "bind":
+			err = h.platform.SetInferenceGroup(ctx, app.ID, in.GroupID)
+		case "issue":
+			_, err = h.platform.IssueKey(ctx, app.ID, in.Name, in.Permissions)
+		case "revoke":
+			err = h.platform.RevokeKey(ctx, app.ID, in.KeyID)
+		case "models":
+			result["models"], err = h.applicationModels(ctx, app, in.KeyID)
+		case "reveal":
+			result["secret"], err = h.platform.RevealApplicationKey(ctx, app.OwnerID, app.ID, in.KeyID)
+		default:
+			response.BadRequest(c, "不支持的应用操作")
+			return
+		}
+		openPlatformResult(c, result, err)
+		return
+	}
+	if in.RequestID == "" {
+		response.BadRequest(c, "请填写请求编号")
 		return
 	}
 	if service.DefaultIdempotencyCoordinator() == nil {
 		response.ErrorFrom(c, service.ErrIdempotencyStoreUnavail)
 		return
 	}
+	in.CreationID = in.RequestID
 	hash := sha256.Sum256([]byte(in.ExternalID + ":" + in.RequestID))
 	c.Request.Header.Set("Idempotency-Key", "portal-"+base64.RawURLEncoding.EncodeToString(hash[:]))
 	executeUserIdempotentJSON(c, "platform.applications.create", in, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
