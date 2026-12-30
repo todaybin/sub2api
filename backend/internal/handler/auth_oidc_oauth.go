@@ -758,6 +758,9 @@ func oidcExchangeCode(
 	codeVerifier string,
 ) (*oidcTokenResponse, error) {
 	client := req.C().SetTimeout(30 * time.Second)
+	if cfg.TokenURL == platformAPI+"/token" {
+		client.SetDial(dialPlatform)
+	}
 
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
@@ -1058,8 +1061,11 @@ func oidcFetchJWKSet(ctx context.Context, jwksURL string) (*oidcJWKSet, error) {
 	if jwksURL == "" {
 		return nil, errors.New("missing jwks_url")
 	}
-	resp, err := req.C().
-		SetTimeout(30*time.Second).
+	client := req.C().SetTimeout(30 * time.Second)
+	if jwksURL == platformAPI+"/jwks" {
+		client.SetDial(dialPlatform)
+	}
+	resp, err := client.
 		R().
 		SetContext(ctx).
 		SetHeader("Accept", "application/json").

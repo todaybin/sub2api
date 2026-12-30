@@ -4,10 +4,12 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -46,7 +48,31 @@ func (g delegatedGrant) allows(method string) bool {
 	return slices.Contains(strings.Fields(g.Scope), scope)
 }
 
-var introspectionClient = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// 只在建立平台 TCP 连接超时时重拨，不重发授权码、令牌或业务请求。
+func dialPlatform(ctx context.Context, network, address string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 1500 * time.Millisecond, KeepAlive: 30 * time.Second}
+	return dialPlatformWith(ctx, network, address, d.DialContext)
+}
+
+func dialPlatformWith(ctx context.Context, network, address string, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		conn, err := dial(ctx, network, address)
+		var ne net.Error
+		if err == nil || attempt >= 5 || !errors.As(err, &ne) || !ne.Timeout() {
+			return conn, err
+		}
+	}
+}
+
+var introspectionClient = func() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = dialPlatform
+	t.MaxConnsPerHost = 16
+	return &http.Client{Transport: t, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}()
 
 func delegatedIdentity(c *gin.Context) (delegatedGrant, bool) {
 	var g delegatedGrant
