@@ -284,6 +284,7 @@ func (h openPlatformHandler) keys(c *gin.Context, a service.OpenPlatformApplicat
 	ctx := c.Request.Context()
 	if c.Request.Method == http.MethodGet {
 		keys, err := h.platform.ListKeys(ctx, a.ID, openPlatformCursor(c, "before"))
+		h.routeKeys.ApplicationConcurrency(ctx, keys)
 		openPlatformResult(c, keys, err)
 		return
 	}

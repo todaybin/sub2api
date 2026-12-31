@@ -108,12 +108,17 @@ func (s *OpenPlatform) createActive(ctx context.Context, in OpenPlatformApplicat
 	if !validPermissions(in.Permissions) || len(in.CreationID) > 128 {
 		return a, errOpenPlatformInvalid
 	}
+	// 省略旧模式时启用智能路由，并保留会员钱包能力。
+	smart := in.Mode == ""
 	raw, _ := json.Marshal(in)
+	if smart {
+		in.Mode = "merchant"
+	}
 	hash := openPlatformSecretHash(string(raw))
 	err := s.transact(ctx, func(db *dbent.Client) error {
-		e := openPlatformOne(ctx, db, `INSERT INTO open_platform_applications(owner_id,name,purpose,mode,status,permissions,source_client,creation_id,creation_hash)
- SELECT id,$2,$3,$4,'active',$5,$6,NULLIF($7,''),$8 FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active'
- ON CONFLICT(owner_id,source_client,creation_id) DO NOTHING RETURNING id`, []any{in.OwnerID, in.Name, in.Purpose, in.Mode, strings.Join(in.Permissions, ","), in.SourceClient, in.CreationID, hash}, &a.ID)
+		e := openPlatformOne(ctx, db, `INSERT INTO open_platform_applications(owner_id,name,purpose,mode,status,permissions,source_client,creation_id,creation_hash,smart_routing)
+ SELECT id,$2,$3,$4,'active',$5,$6,NULLIF($7,''),$8,$9 FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active'
+ ON CONFLICT(owner_id,source_client,creation_id) DO NOTHING RETURNING id`, []any{in.OwnerID, in.Name, in.Purpose, in.Mode, strings.Join(in.Permissions, ","), in.SourceClient, in.CreationID, hash, smart}, &a.ID)
 		if e == errOpenPlatformNotFound && in.CreationID != "" {
 			var stored string
 			if e = openPlatformOne(ctx, db, "SELECT id,creation_hash FROM open_platform_applications WHERE owner_id=$1 AND source_client=$2 AND creation_id=$3", []any{in.OwnerID, in.SourceClient, in.CreationID}, &a.ID, &stored); e != nil {
@@ -140,6 +145,14 @@ func initializeApplication(ctx context.Context, db *dbent.Client, id int64) erro
 	}
 	if _, err := issueApplicationKey(ctx, db, id, "默认密钥", nil); err != nil {
 		return err
+	}
+	var smart bool
+	var owner int64
+	if err := openPlatformOne(ctx, db, "SELECT smart_routing,owner_id FROM open_platform_applications WHERE id=$1", []any{id}, &smart, &owner); err != nil {
+		return err
+	}
+	if smart {
+		return initializeSmartRoute(ctx, db, id, owner)
 	}
 	groups, err := NewOpenPlatform(db).InferenceGroups(ctx, id)
 	if err != nil {
@@ -225,7 +238,7 @@ func (s *OpenPlatform) CheckModelKey(ctx context.Context, a OpenPlatformApplicat
 	if e != nil {
 		return e
 	}
-	if group == nil || a.Status != "active" || !slices.Contains(a.Permissions, "inference") {
+	if (!a.Smart && group == nil) || a.Status != "active" || !slices.Contains(a.Permissions, "inference") {
 		return ErrGroupNotAllowed
 	}
 	var scopes string
@@ -236,4 +249,33 @@ func (s *OpenPlatform) CheckModelKey(ctx context.Context, a OpenPlatformApplicat
 		return ErrGroupNotAllowed
 	}
 	return nil
+}
+
+// StoreRuntimeKey 仅供已签名的店铺授权换码，重复绑定同一应用复用有效密钥。
+func (s *OpenPlatform) StoreRuntimeKey(ctx context.Context, owner, app, version int64, store string) (string, error) {
+	if store == "" || len(store) > 90 || strings.ContainsAny(store, " \r\n") {
+		return "", errOpenPlatformInvalid
+	}
+	var id int64
+	err := s.transact(ctx, func(db *dbent.Client) error {
+		var locked int64
+		if e := openPlatformOne(ctx, db, `SELECT id FROM open_platform_applications WHERE id=$1 AND owner_id=$2 AND version=$3 AND smart_routing AND status='active' AND 'inference'=ANY(string_to_array(permissions,',')) AND 'app:read'=ANY(string_to_array(permissions,',')) FOR UPDATE`, []any{app, owner, version}, &locked); e != nil {
+			return e
+		}
+		e := openPlatformOne(ctx, db, `SELECT id FROM open_platform_keys WHERE app_id=$1 AND runtime_store=$2 AND revoked_at IS NULL`, []any{app, store}, &id)
+		if e != errOpenPlatformNotFound {
+			return e
+		}
+		k, e := issueApplicationKey(ctx, db, app, "OPC "+store, []string{"app:read", "inference", "usage:read", "recharge", "webhook:manage", "merchants:manage"})
+		if e != nil {
+			return e
+		}
+		id = k.ID
+		_, e = db.ExecContext(ctx, `UPDATE open_platform_keys SET runtime_store=$1 WHERE id=$2`, store, id)
+		return e
+	})
+	if err != nil {
+		return "", err
+	}
+	return s.RevealApplicationKey(ctx, owner, app, id)
 }

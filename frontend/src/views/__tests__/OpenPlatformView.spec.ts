@@ -21,8 +21,8 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 let wrapper: VueWrapper
 const application = (id: number, status = 'active') => ({ id, name: '应用 ' + id, owner_id: 3, mode: 'shared', status })
 
-async function mountPage(admin = false) {
-  route.path = admin ? '/admin/open-platform' : '/user/open-platform'
+async function mountPage(admin = false, finance = false) {
+  route.path = admin ? '/admin/open-platform' : finance ? '/open-platform/finance' : '/user/open-platform'
   wrapper = mount(OpenPlatformView, {
     attachTo: document.body,
     global: {
@@ -61,9 +61,9 @@ describe('开放平台新增应用弹窗', () => {
     expect(wrapper.find('#open-platform-create').exists()).toBe(false)
     await openDialog()
     expect(form().find('[name="owner_id"]').exists()).toBe(false)
-    expect(form().text()).toContain('openPlatform.sharedModeHint')
-    await form().get('select').setValue('merchant')
-    expect(form().text()).toContain('openPlatform.merchantModeHint')
+    expect(form().text()).not.toContain('openPlatform.sharedModeHint')
+    expect(form().find('select').exists()).toBe(false)
+    expect(form().text()).not.toContain('openPlatform.mode')
     await form().get('[name="name"]').setValue('  示例应用  ')
     await form().get('[name="purpose"]').setValue('  测试用途  ')
     apiClient.get.mockResolvedValueOnce({ data: [application(10, 'active')] })
@@ -72,7 +72,7 @@ describe('开放平台新增应用弹窗', () => {
 
     expect(apiClient.post).toHaveBeenCalledTimes(1)
     expect(apiClient.post).toHaveBeenCalledWith('/user/open-platform/applications', {
-      name: '示例应用', purpose: '测试用途', mode: 'merchant', permissions: expect.arrayContaining(['inference','app:read','usage:read','recharge','merchants:manage','points:transfer','webhook:manage']),
+      name: '示例应用', purpose: '测试用途', permissions: expect.arrayContaining(['inference','app:read','usage:read','recharge','merchants:manage','points:transfer','webhook:manage']),
     }, expect.objectContaining({ headers: { 'Idempotency-Key': expect.any(String) } }))
     expect(wrapper.find('#open-platform-create').exists()).toBe(false)
     expect(wrapper.text()).toContain('应用 10 active')
@@ -119,12 +119,12 @@ describe('开放平台新增应用弹窗', () => {
     await mountPage()
     await openDialog()
     await form().get('[name="name"]').setValue('未提交')
-    await form().get('select').setValue('merchant')
+    expect(form().find('select').exists()).toBe(false)
     await button('common.cancel').trigger('click')
     expect(wrapper.find('#open-platform-create').exists()).toBe(false)
     await openDialog()
     expect((form().get('[name="name"]').element as HTMLInputElement).value).toBe('')
-    expect((form().get('select').element as HTMLSelectElement).value).toBe('shared')
+    expect(form().find('select').exists()).toBe(false)
   })
 
   it('提交期间禁止关闭和重复提交，失败后可保留草稿重试', async () => {
@@ -194,7 +194,7 @@ describe('应用支付信息', () => {
       return Promise.resolve({ data: [] })
     })
     apiClient.post.mockResolvedValue({ data: { checkout_url: '/open-platform/checkout?ticket=test' } })
-    await mountPage()
+    await mountPage(false, true)
     await button('openPlatform.details').trigger('click')
     await flushPromises()
     await button('openPlatform.paymentInfo').trigger('click')

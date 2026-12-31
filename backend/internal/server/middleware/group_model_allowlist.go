@@ -38,7 +38,7 @@ func GroupModelAllowlist() gin.HandlerFunc {
 func GroupModelAllowlistWithCatalog(catalog func(context.Context, *service.Group) []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		apiKey, ok := GetAPIKeyFromContext(c)
-		_, app := service.OpenPlatformBillingFromContext(c.Request.Context())
+		_, app := service.OpenPlatformRouteFromContext(c.Request.Context())
 		if !ok || apiKey == nil || apiKey.Group == nil || (!app && !apiKey.Group.ModelAllowlistEnabled()) {
 			c.Next()
 			return

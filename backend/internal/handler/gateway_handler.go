@@ -1443,8 +1443,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 // Returns models based on account configurations (model_mapping whitelist)
 // Falls back to default models if no whitelist is configured
 func (h *GatewayHandler) Models(c *gin.Context) {
-	if _, app := service.OpenPlatformBillingFromContext(c.Request.Context()); app {
+	if _, app := service.OpenPlatformRouteFromContext(c.Request.Context()); app {
 		key, ok := middleware2.GetAPIKeyFromContext(c)
+		if ok && key != nil && key.RoutingMode == "smart" {
+			writeModelsList(c, service.PlatformOpenAI, h.smartApplicationModels(c.Request.Context(), key))
+			return
+		}
 		if !ok || key == nil || key.Group == nil || !key.Group.IsExclusive {
 			c.AbortWithStatus(403)
 			return
@@ -1934,7 +1938,7 @@ func mergeModelIDs(primary, secondary []string) []string {
 // GET /antigravity/models
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
-	if _, app := service.OpenPlatformBillingFromContext(c.Request.Context()); app {
+	if _, app := service.OpenPlatformRouteFromContext(c.Request.Context()); app {
 		h.Models(c)
 		return
 	}

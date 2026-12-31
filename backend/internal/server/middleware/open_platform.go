@@ -80,6 +80,9 @@ func WithOpenPlatformGateway(base APIKeyAuthMiddleware, platform *service.OpenPl
 			AbortWithError(c, infraerrors.Code(err), infraerrors.Reason(err), infraerrors.Message(err))
 			return
 		}
+		if scope.AppKeyID > 0 && c.Request.Method == http.MethodPost {
+			defer keys.TrackApplicationSlot(c.Request.Context(), scope.AppKeyID)()
+		}
 		c.Set(openPlatformRouteKey, keyID)
 		c.Request.Header.Set("Authorization", "Bearer "+secret)
 		c.Request.Header.Del("X-Api-Key")

@@ -46,6 +46,7 @@ var (
 )
 
 type OpenPlatformApplication struct {
+	Smart            bool                   `json:"smart_routing"`
 	Permissions      ApplicationPermissions `json:"permissions"`
 	Version          int64                  `json:"version"`
 	MaskedKey        string                 `json:"masked_key"`
@@ -79,14 +80,16 @@ type OpenPlatformWallet struct {
 }
 
 type OpenPlatformKey struct {
-	MaskedKey string     `json:"masked_key"`
-	CanReveal bool       `json:"can_reveal"`
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`
-	Scopes    []string   `json:"scopes"`
-	Secret    string     `json:"secret,omitempty"`
-	RevokedAt *time.Time `json:"revoked_at"`
-	CreatedAt time.Time  `json:"created_at"`
+	CurrentConcurrency *int       `json:"current_concurrency"`
+	RuntimeStore       string     `json:"runtime_store,omitempty"`
+	MaskedKey          string     `json:"masked_key"`
+	CanReveal          bool       `json:"can_reveal"`
+	ID                 int64      `json:"id"`
+	Name               string     `json:"name"`
+	Scopes             []string   `json:"scopes"`
+	Secret             string     `json:"secret,omitempty"`
+	RevokedAt          *time.Time `json:"revoked_at"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 type OpenPlatformMerchant struct {
@@ -153,10 +156,10 @@ func (s *OpenPlatform) transact(ctx context.Context, action func(*dbent.Client) 
 	return tx.Commit()
 }
 
-const openPlatformApplicationFields = "id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id,permissions,version,COALESCE((SELECT masked_key FROM open_platform_keys k WHERE k.app_id=open_platform_applications.id AND k.merchant_id IS NULL AND k.revoked_at IS NULL ORDER BY k.id LIMIT 1),'')"
+const openPlatformApplicationFields = "smart_routing,id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id,permissions,version,COALESCE((SELECT masked_key FROM open_platform_keys k WHERE k.app_id=open_platform_applications.id AND k.merchant_id IS NULL AND k.revoked_at IS NULL ORDER BY k.id LIMIT 1),'')"
 
 func openPlatformApplicationScan(a *OpenPlatformApplication) []any {
-	return []any{&a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID, &a.Permissions, &a.Version, &a.MaskedKey}
+	return []any{&a.Smart, &a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID, &a.Permissions, &a.Version, &a.MaskedKey}
 }
 
 func (s *OpenPlatform) ListApplications(ctx context.Context, ownerID, before int64) ([]OpenPlatformApplication, error) {
@@ -178,7 +181,7 @@ func (s *OpenPlatform) CreateApplication(ctx context.Context, input OpenPlatform
 	var a OpenPlatformApplication
 	input.Name = strings.TrimSpace(input.Name)
 	if input.OwnerID <= 0 || input.Name == "" || utf8.RuneCountInString(input.Name) > 100 ||
-		utf8.RuneCountInString(input.Purpose) > 500 || (input.Mode != "shared" && input.Mode != "merchant") {
+		utf8.RuneCountInString(input.Purpose) > 500 || (input.Mode != "" && input.Mode != "shared" && input.Mode != "merchant") {
 		return a, errOpenPlatformInvalid
 	}
 	return s.createActive(ctx, input)
@@ -220,10 +223,10 @@ func (s *OpenPlatform) IssueKey(ctx context.Context, appID int64, name string, s
 }
 
 func (s *OpenPlatform) ListKeys(ctx context.Context, appID, before int64) ([]OpenPlatformKey, error) {
-	return openPlatformList(ctx, s.db, `SELECT id,name,scopes,revoked_at,created_at,masked_key,(secret_ciphertext IS NOT NULL AND revoked_at IS NULL) FROM open_platform_keys
+	return openPlatformList(ctx, s.db, `SELECT id,name,scopes,revoked_at,created_at,masked_key,runtime_store,(secret_ciphertext IS NOT NULL AND revoked_at IS NULL) FROM open_platform_keys
 		WHERE app_id=$1 AND merchant_id IS NULL AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT 100`, []any{appID, before}, func(rows *sql.Rows, key *OpenPlatformKey) error {
 		var scopes string
-		err := rows.Scan(&key.ID, &key.Name, &scopes, &key.RevokedAt, &key.CreatedAt, &key.MaskedKey, &key.CanReveal)
+		err := rows.Scan(&key.ID, &key.Name, &scopes, &key.RevokedAt, &key.CreatedAt, &key.MaskedKey, &key.RuntimeStore, &key.CanReveal)
 		key.Scopes = strings.Split(scopes, ",")
 		return err
 	})

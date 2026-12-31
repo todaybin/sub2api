@@ -19,13 +19,14 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 	}
 	var in struct {
 		service.OpenPlatformApplicationInput
+		Store      string `json:"runtime_store"`
 		AppID      int64  `json:"app_id"`
 		KeyID      int64  `json:"key_id"`
 		GroupID    int64  `json:"group_id"`
 		Before     int64  `json:"before"`
 		Version    int64  `json:"version"`
 		ExternalID string `json:"external_id"`
-		Action     string `json:"action" binding:"required,oneof=list create details edit activate issue bind revoke reveal models"`
+		Action     string `json:"action" binding:"required,oneof=list create details edit activate issue bind revoke reveal models runtime"`
 		RequestID  string `json:"request_id" binding:"omitempty,uuid"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
@@ -34,6 +35,14 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	if in.Action == "runtime" {
+		owner, e := h.platform.PlatformOwner(ctx, in.ExternalID)
+		if e != nil {
+			response.ErrorFrom(c, e)
+			return
+		}
+		in.OwnerID = owner
+	}
 	if err := h.platform.CheckPortalOwner(ctx, in.OwnerID, in.ExternalID); err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -56,13 +65,18 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		}
 		result := gin.H{"ok": true}
 		switch in.Action {
+		case "runtime":
+			result["secret"], err = h.platform.StoreRuntimeKey(ctx, app.OwnerID, app.ID, in.Version, in.Store)
 		case "activate":
 			err = h.platform.ActivateApplication(ctx, app.OwnerID, app.ID)
 		case "edit":
 			_, err = h.platform.EditApplication(ctx, app.OwnerID, app.ID, service.ApplicationEdit{Name: &in.Name, Permissions: in.Permissions, Version: in.Version})
 		case "details":
-			result["keys"], err = h.platform.ListKeys(ctx, app.ID, in.Before)
-			if err == nil {
+			var keys []service.OpenPlatformKey
+			keys, err = h.platform.ListKeys(ctx, app.ID, in.Before)
+			h.routeKeys.ApplicationConcurrency(ctx, keys)
+			result["keys"] = keys
+			if err == nil && !app.Smart {
 				result["groups"], err = h.platform.InferenceGroups(ctx, app.ID)
 			}
 		case "bind":

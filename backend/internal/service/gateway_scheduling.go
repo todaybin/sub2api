@@ -1057,8 +1057,8 @@ func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64
 		if hasSmartRouting(ctx) {
 			return nil, nil, ErrClaudeCodeOnly
 		}
-		scope, _ := OpenPlatformBillingFromContext(ctx)
-		if group.FallbackGroupID == nil || scope.AccountGroupID != 0 {
+		scope, _ := OpenPlatformRouteFromContext(ctx)
+		if group.FallbackGroupID == nil || scope.Smart || scope.AccountGroupID != 0 {
 			return nil, nil, ErrClaudeCodeOnly
 		}
 		currentID = *group.FallbackGroupID

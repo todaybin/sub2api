@@ -1,4 +1,11 @@
 export default {
+  "finance": "Application finance",
+  "smart": "Smart routing",
+  "concurrent": "Active requests",
+  "created": "Created",
+  "store": "Store",
+  "deleteKey": "Delete",
+  "deleteWarning": "Deleting this key immediately stops calls from linked stores and services. Continue?",
   "copyModel": "Copy model ID",
   "models": "Available models",
   "copySecret": "Copy Key",

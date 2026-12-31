@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -167,7 +168,16 @@ func (h *GatewayHandler) resolveSmartRequest(c *gin.Context, body []byte, ws boo
 	copyKey.SmartGroups = make([]*service.Group, 0, len(key.SmartGroups))
 	for _, group := range key.SmartGroups {
 		allowed := true
+		_, application := service.OpenPlatformRouteFromContext(c.Request.Context())
+		var ids []string
+		if application {
+			ids = h.ApplicationModelIDs(c.Request.Context(), group)
+		}
 		for _, model := range models {
+			if application && !slices.Contains(ids, model) && !slices.Contains(ids, strings.TrimPrefix(model, "models/")) {
+				allowed = false
+				break
+			}
 			if group.ModelAllowlistEnabled() && !group.ModelAllowlist.Allows(model) {
 				allowed = false
 				break
@@ -208,6 +218,10 @@ func (h *GatewayHandler) resolveSmartRequest(c *gin.Context, body []byte, ws boo
 	copyKey.Group, copyKey.GroupID = group, &group.ID
 	c.Set(string(middleware.ContextKeyAPIKey), &copyKey)
 	c.Set(string(middleware.ContextKeySubscription), selectedSubs[group.ID])
+	if scope, ok := service.OpenPlatformBillingFromContext(ctx); ok && scope.Smart {
+		scope.AccountGroupID = group.ID
+		ctx = service.WithOpenPlatformBilling(ctx, scope)
+	}
 	ctx = context.WithValue(ctx, ctxkey.Group, group)
 	ctx = context.WithValue(ctx, ctxkey.SelectedGroupID, group.ID)
 	ctx = context.WithValue(ctx, ctxkey.SmartSelection, selection)
@@ -271,6 +285,9 @@ func (h *GatewayHandler) admitSmartGroup(c *gin.Context, key *service.APIKey, gr
 	}
 	if key.User == nil {
 		return false, nil, errors.New("key user unavailable")
+	}
+	if scope, ok := service.OpenPlatformBillingFromContext(c.Request.Context()); ok && scope.Smart {
+		return scope.WalletID > 0 && group.IsExclusive && group.AllowPointsBilling && !group.IsSubscriptionType(), nil, nil
 	}
 	if !group.IsSubscriptionType() {
 		return h.admitSmartWallet(c, key, group, requests...)

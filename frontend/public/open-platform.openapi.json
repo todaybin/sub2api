@@ -144,6 +144,7 @@
                     "maxLength": 100
                   },
                   "mode": {
+                    "description": "历史应用兼容参数。省略时自动启用智能分组并生成默认 Key。",
                     "type": "string",
                     "enum": [
                       "shared",

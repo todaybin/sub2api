@@ -1,4 +1,11 @@
 export default {
+  "finance": "应用财务",
+  "smart": "智能分组",
+  "concurrent": "当前并发",
+  "created": "创建时间",
+  "store": "店铺",
+  "deleteKey": "删除",
+  "deleteWarning": "删除后 Key 立即失效，绑定它的店铺或服务将无法继续调用。确定删除？",
   "copyModel": "复制模型 ID",
   "models": "可用模型",
   "copySecret": "复制 Key",

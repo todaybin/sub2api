@@ -377,6 +377,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: false, requiresAdmin: false, titleKey: 'openPlatform.checkout' },
   },
   {
+    path: '/open-platform/finance',
+    name: 'OpenPlatformFinance',
+    component: () => import('@/views/OpenPlatformView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'openPlatform.finance' },
+  },
+  {
     path: '/open-platform',
     name: 'OpenPlatform',
     component: () => import('@/views/OpenPlatformView.vue'),

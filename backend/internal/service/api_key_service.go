@@ -1392,6 +1392,12 @@ func (s *APIKeyService) PrepareSmartAPIKey(ctx context.Context, apiKey *APIKey) 
 	}
 	apiKey.SmartGroups = nil
 	apiKey.GroupID, apiKey.Group = nil, nil
+	if scope, ok := OpenPlatformRouteFromContext(ctx); ok && scope.Smart {
+		if !scope.AllowsRouteKey(apiKey) {
+			return ErrGroupNotAllowed
+		}
+		return s.PrepareApplicationGroups(ctx, apiKey, !scope.OwnerBilling)
+	}
 	groups, bound, err := s.WorkMeshSmartGroupsForKey(ctx, apiKey)
 	if err != nil {
 		return err

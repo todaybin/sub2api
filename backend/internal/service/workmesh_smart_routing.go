@@ -86,3 +86,55 @@ func (s *APIKeyService) workMeshExclusiveGroups(ctx context.Context, userID int6
 	}
 	return selected, nil
 }
+
+// PrepareApplicationGroups 对已鉴权的内部应用路由复用 WorkMesh 分组资格。
+func (s *APIKeyService) PrepareApplicationGroups(ctx context.Context, key *APIKey, member bool) error {
+	groups, err := s.workMeshExclusiveGroups(ctx, key.UserID)
+	if err != nil {
+		return err
+	}
+	key.SmartGroups = nil
+	key.SmartGroupIDs = nil
+	key.Group = nil
+	key.GroupID = nil
+	for i := range groups {
+		g := &groups[i]
+		if member && (!g.AllowPointsBilling || g.IsSubscriptionType()) {
+			continue
+		}
+		key.SmartGroups = append(key.SmartGroups, g)
+		key.SmartGroupIDs = append(key.SmartGroupIDs, g.ID)
+	}
+	return nil
+}
+
+// 应用密钥槽使用负编号，与普通 API Key 的正编号隔离。
+func (s *APIKeyService) TrackApplicationSlot(ctx context.Context, id int64) func() {
+	if id <= 0 || s == nil || s.concurrencyService == nil {
+		return func() {}
+	}
+	return s.concurrencyService.trackSlot(ctx, -id)
+}
+func (s *APIKeyService) ApplicationConcurrency(ctx context.Context, keys []OpenPlatformKey) {
+	if s == nil || s.concurrencyService == nil || len(keys) == 0 {
+		return
+	}
+	cache, ok := s.concurrencyService.cache.(APIKeyConcurrencyCache)
+	if !ok {
+		return
+	}
+	ids := make([]int64, 0, len(keys))
+	for _, k := range keys {
+		ids = append(ids, -k.ID)
+	}
+	ctx, cancel := context.WithTimeout(ctx, apiKeyConcurrencyFetchTimeout)
+	defer cancel()
+	counts, err := cache.GetAPIKeyConcurrencyBatch(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range keys {
+		count := counts[-keys[i].ID]
+		keys[i].CurrentConcurrency = &count
+	}
+}

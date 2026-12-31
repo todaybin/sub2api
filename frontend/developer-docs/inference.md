@@ -6,7 +6,18 @@
 curl "$BASE_URL/v1/models" -H "Authorization: Bearer $APP_KEY"
 ```
 
-共享钱包应用可以直接使用上述请求。子商户应用需带下文的用户标识。仅返回当前密钥绑定专属分组的可用模型，目录为空时不补入公共模型。分组无效请在应用详情重新绑定。复制返回的模型 ID 填入对应协议的 `model` 字段。
+应用 Key 使用智能分组。系统按应用所有者的有效专属授权和订阅选择分组，目录为空时不会补入公共模型。复制返回的模型 ID，使用原 Key 发送请求。
+
+```bash
+curl "$BASE_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $APP_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"替换为目录中的模型 ID","messages":[{"role":"user","content":"你好"}]}'
+```
+
+## 会员子钱包
+
+服务端先通过 `POST /api/v1/open-platform/accounts` 为会员创建专用账号。查询目录时额外发送 `X-Open-Platform-Account: external`。调用时保留此头，再传对应的 `X-External-User-Id` 与每次调用唯一的 `X-External-Request-Id`。只使用可积分结算的模型。身份无效、额度不足或无可用分组时请求失败，不转扣店主。
 
 ## 传递第三方用户标识
 

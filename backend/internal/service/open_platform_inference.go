@@ -20,6 +20,8 @@ import (
 )
 
 type OpenPlatformBillingScope struct {
+	Smart             bool   `json:"smart,omitempty"`
+	OwnerBilling      bool   `json:"owner_billing,omitempty"`
 	GrantID           int64  `json:"grant_id,omitempty"`
 	ExternalRequestID string `json:"external_request_id,omitempty"`
 	AppKeyID          int64  `json:"app_key_id"`
@@ -36,7 +38,15 @@ func WithOpenPlatformBilling(ctx context.Context, scope OpenPlatformBillingScope
 	return context.WithValue(ctx, openPlatformBillingKey{}, scope)
 }
 
+// 账号结算仍保留应用身份，不进入应用积分预扣及钱包流水。
 func OpenPlatformBillingFromContext(ctx context.Context) (OpenPlatformBillingScope, bool) {
+	scope, ok := OpenPlatformRouteFromContext(ctx)
+	if scope.OwnerBilling {
+		return OpenPlatformBillingScope{}, false
+	}
+	return scope, ok
+}
+func OpenPlatformRouteFromContext(ctx context.Context) (OpenPlatformBillingScope, bool) {
 	scope, ok := ctx.Value(openPlatformBillingKey{}).(OpenPlatformBillingScope)
 	return scope, ok
 }
@@ -75,10 +85,23 @@ func (s *OpenPlatform) BoundInferenceGroup(ctx context.Context, app OpenPlatform
 func (s *OpenPlatform) SetInferenceGroup(ctx context.Context, appID, groupID int64) error {
 	return s.transact(ctx, func(db *dbent.Client) error { return bindInferenceGroup(ctx, db, appID, groupID) })
 }
+func initializeSmartRoute(ctx context.Context, db *dbent.Client, id, owner int64) error {
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	key, err := db.APIKey.Create().SetUserID(owner).SetRoutingMode("smart").SetRoutingStrategy("auto").SetName(fmt.Sprintf("应用 %d", id)).SetKey("opa_" + hex.EncodeToString(random[:])).Save(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "UPDATE open_platform_applications SET inference_key_id=$2 WHERE id=$1", id, key.ID)
+	return err
+}
+
 func bindInferenceGroup(ctx context.Context, db *dbent.Client, appID, groupID int64) error {
 	var ownerID int64
 	var keyID *int64
-	err := openPlatformOne(ctx, db, "SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND p.status='active' AND "+openPlatformGroupAccess+" FOR UPDATE OF p", []any{appID, groupID}, &ownerID, &keyID)
+	err := openPlatformOne(ctx, db, "SELECT p.owner_id,p.inference_key_id FROM open_platform_applications p JOIN users u ON u.id=p.owner_id JOIN groups g ON g.id=$2 WHERE p.id=$1 AND NOT p.smart_routing AND p.status='active' AND "+openPlatformGroupAccess+" FOR UPDATE OF p", []any{appID, groupID}, &ownerID, &keyID)
 	if err != nil {
 		return err
 	}
@@ -110,16 +133,19 @@ func (s *OpenPlatform) AccountInferenceIdentity(ctx context.Context, secret, ext
 	if err != nil {
 		return 0, scope, err
 	}
-	if app.Mode != "merchant" || app.InferenceGroupID == nil || app.InferenceKeyID == nil || app.ID != key.appID {
+	if app.Mode != "merchant" || (!app.Smart && app.InferenceGroupID == nil) || app.InferenceKeyID == nil || app.ID != key.appID {
 		return 0, scope, errOpenPlatformInvalid
 	}
-	if group, e := s.BoundInferenceGroup(ctx, app); e != nil || group == nil {
-		return 0, scope, ErrGroupNotAllowed
+	scope = OpenPlatformBillingScope{AppID: app.ID, AppKeyID: key.id, OwnerID: app.OwnerID, Smart: app.Smart, ExternalUserID: external}
+	if !app.Smart {
+		if group, e := s.BoundInferenceGroup(ctx, app); e != nil || group == nil {
+			return 0, scope, ErrGroupNotAllowed
+		}
+		if err = openPlatformCheckAccountGroup(ctx, s.db, app.ID, *app.InferenceGroupID); err != nil {
+			return 0, scope, err
+		}
+		scope.AccountGroupID = *app.InferenceGroupID
 	}
-	if err = openPlatformCheckAccountGroup(ctx, s.db, app.ID, *app.InferenceGroupID); err != nil {
-		return 0, scope, err
-	}
-	scope = OpenPlatformBillingScope{AppID: app.ID, AppKeyID: key.id, OwnerID: app.OwnerID, AccountGroupID: *app.InferenceGroupID, ExternalUserID: external}
 	if !catalog {
 		if external == "" {
 			return 0, scope, errOpenPlatformInvalid
@@ -139,6 +165,12 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 	app, err := s.Application(ctx, credential.appID, 0)
 	if err != nil {
 		return 0, scope, err
+	}
+	if app.Smart {
+		if app.InferenceKeyID == nil || credential.merchantID != nil {
+			return 0, scope, ErrGroupNotAllowed
+		}
+		return *app.InferenceKeyID, OpenPlatformBillingScope{AppID: app.ID, AppKeyID: credential.id, OwnerID: app.OwnerID, ExternalUserID: external, Smart: true, OwnerBilling: true}, nil
 	}
 	group, err := s.BoundInferenceGroup(ctx, app)
 	if err != nil {
@@ -192,6 +224,12 @@ func (s *OpenPlatform) InferenceIdentity(ctx context.Context, secret, external s
 
 // AllowsRouteKey 在装载内部路由密钥后再次匹配账号 Key 的分组。
 func (s OpenPlatformBillingScope) AllowsRouteKey(key *APIKey) bool {
+	if key == nil {
+		return false
+	}
+	if s.Smart {
+		return key.UserID == s.OwnerID && key.RoutingMode == "smart" && key.RoutingStrategy == "auto" && key.GroupID == nil
+	}
 	if key.UserID != s.OwnerID || key.RoutingMode != "single" || key.Group == nil ||
 		!key.Group.AllowPointsBilling || key.Group.IsSubscriptionType() {
 		return false

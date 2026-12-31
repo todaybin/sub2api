@@ -3,7 +3,8 @@
   <AppLayout>
     <section class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold">{{ t('openPlatform.title') }}</h1>
+        <h1 class="text-xl font-semibold">{{ t(finance ? 'openPlatform.finance' : 'openPlatform.title') }}</h1>
+        <a v-if="!admin" class="ml-auto text-sm underline" :href="finance ? '/open-platform' : '/open-platform/finance'">{{ t(finance ? 'openPlatform.title' : 'openPlatform.finance') }}</a>
         <a class="btn btn-secondary" href="/developer-docs/">{{ t('openPlatform.docs') }}</a>
       </div>
 
@@ -17,7 +18,7 @@
 
       <template v-if="tab === 'applications'">
         <div class="flex justify-end">
-          <button type="button" class="btn btn-primary" :disabled="busy" @click="openApplicationDialog">
+          <button type="button" class="btn btn-primary" :disabled="busy" v-if="!finance" @click="openApplicationDialog">
             {{ t(admin ? 'openPlatform.createApp' : 'openPlatform.apply') }}
           </button>
         </div>
@@ -51,14 +52,14 @@
         <div v-if="selected" class="card space-y-4 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold">{{ selected.name }} #{{ selected.id }}</h2>
-            <span v-if="wallet" class="text-sm">{{ t('openPlatform.available') }} {{ wallet.available }} · {{ t('openPlatform.reserved') }} {{ wallet.reserved }}</span>
+            <span v-if="(admin || finance) && wallet" class="text-sm">{{ t('openPlatform.available') }} {{ wallet.available }} · {{ t('openPlatform.reserved') }} {{ wallet.reserved }}</span>
           </div>
           <p v-if="selected.review_reason">{{ selected.review_reason }}</p>
-          <div class="flex gap-2">
+          <div v-if="admin || finance" class="flex gap-2">
             <button type="button" :class="['btn', !showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="showPayment = false">{{ t('openPlatform.details') }}</button>
             <button type="button" :class="['btn', showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="openPaymentInfo">{{ t('openPlatform.paymentInfo') }}</button>
           </div>
-          <template v-if="selected.status === 'active' && !showPayment">
+          <template v-if="selected.status === 'active' && !showPayment && !finance">
             <form v-if="!admin" class="space-y-3" @submit.prevent="saveApplication">
               <label>{{ t('openPlatform.applicationName') }}<input v-model.trim="editedName" class="input" required maxlength="100"/></label>
               <fieldset class="flex flex-wrap gap-3">
@@ -68,7 +69,8 @@
               <button :disabled="busy" class="btn btn-secondary btn-sm">{{ t('common.save') }}</button>
             </form>
             <p class="break-all text-sm">API Base URL · {{ modelBase }} · <a class="underline" href="/developer-docs/inference">{{ t('openPlatform.docs') }}</a></p>
-            <p v-if="!inferenceGroups.length">{{ t('openPlatform.noGroup') }}</p>
+            <p v-if="selected.smart_routing">{{ t('openPlatform.smart') }}</p>
+            <p v-else-if="!inferenceGroups.length">{{ t('openPlatform.noGroup') }}</p>
             <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="saveInferenceKey">
               <label>
                 <span class="input-label">{{ t('openPlatform.inferenceKey') }}</span>
@@ -98,7 +100,13 @@
               <li v-for="item in keys" :key="item.id" class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2 dark:border-dark-700">
                 <div class="min-w-0 flex-1">
                   <strong>{{ item.name }}</strong>
+                  <span v-if="item.runtime_store" class="ml-2 text-xs">{{ t('openPlatform.store') }} #{{ item.runtime_store.split(':').pop() }}</span>
                   <code class="mx-2 break-all">{{ revealed?.id === item.id ? revealed.secret : item.masked_key || t('openPlatform.legacyKey') }}</code>
+                  <p class="my-2 flex flex-wrap gap-3 text-xs">
+                    <span>{{ selected.smart_routing ? t('openPlatform.smart') : t('openPlatform.inferenceKey') + ' #' + (selected.inference_group_id ?? '—') }}</span>
+                    <span>{{ t('openPlatform.concurrent') }} {{ item.current_concurrency ?? '—' }}</span>
+                    <span>{{ t('openPlatform.created') }} {{ item.created_at ? new Date(item.created_at).toLocaleString() : '—' }}</span>
+                  </p>
                   <p class="text-xs">{{ item.scopes.map(scope => t('openPlatform.scope.' + scope)).join(' · ') }}</p>
                 </div>
                 <template v-if="!admin && !item.revoked_at">
@@ -106,15 +114,16 @@
                     <button class="btn btn-secondary btn-sm" :disabled="busy" @click="revealKey(item.id, false)">{{ t(revealed?.id === item.id ? 'openPlatform.hideKey' : 'openPlatform.showKey') }}</button>
                     <button class="btn btn-secondary btn-sm" :disabled="busy" @click="revealKey(item.id, true)">{{ t('openPlatform.copySecret') }}</button>
                   </template>
-                  <button v-if="item.scopes.includes('inference') && selected.permissions?.includes('inference')" class="btn btn-secondary btn-sm" :disabled="busy || !selected.inference_group_id" @click="listModels(item.id)">{{ t('openPlatform.models') }}</button>
+                  <button v-if="item.scopes.includes('inference') && selected.permissions?.includes('inference')" class="btn btn-secondary btn-sm" :disabled="busy || (!selected.smart_routing && !selected.inference_group_id)" @click="listModels(item.id)">{{ t('openPlatform.models') }}</button>
                 </template>
-                <button v-if="!item.revoked_at" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="revoke(item.id)">{{ t('openPlatform.revoke') }}</button>
+                <button v-if="!item.revoked_at" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="revoke(item.id)">{{ t('openPlatform.deleteKey') }}</button>
                 <span v-else class="text-sm">{{ t('openPlatform.revoked') }}</span>
               </li>
             </ul>
             <p v-if="copied" role="status">{{ t('openPlatform.copied') }}</p>
             <div v-if="models" class="space-y-2">
               <h3>{{ t('openPlatform.models') }} · {{ models.length }}</h3>
+              <p v-if="!models.length">{{ t('openPlatform.noGroup') }}</p>
               <div v-for="model in models" :key="model" class="flex flex-wrap items-center gap-2">
                 <code>{{ model }}</code>
                 <button class="btn btn-secondary btn-sm" @click="copyText(model)">{{ t('openPlatform.copyModel') }}</button>
@@ -177,7 +186,7 @@
             </details>
             <a class="btn btn-secondary btn-sm" href="/developer-docs/payment">{{ t('openPlatform.docs') }}</a>
           </section>
-          <template v-else-if="selected.status === 'active'">
+          <template v-else-if="(finance || admin) && selected.status === 'active'">
             <OpenPlatformVideoRecovery v-if="admin" :key="selected.id" :path="applicationPath()" @changed="refreshWallet" />
             <OpenPlatformApplicationDetails :key="selected.id" :path="applicationPath()" :mode="selected.mode" @changed="refreshWallet" />
           </template>
@@ -216,7 +225,7 @@
               <span class="input-label">{{ t('openPlatform.applicationName') }}</span>
               <input v-model.trim="application.name" name="name" class="input" required />
             </label>
-            <label class="sm:col-span-2">
+            <label v-if="admin" class="sm:col-span-2">
               <span class="input-label">{{ t('openPlatform.mode') }}</span>
               <select v-model="application.mode" class="input" aria-describedby="open-platform-create-mode-hint">
                 <option value="shared">{{ t('openPlatform.shared') }}</option>
@@ -266,7 +275,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
@@ -279,6 +288,8 @@ import OpenPlatformApplicationDetails from '@/components/payment/OpenPlatformApp
 import OpenPlatformVideoRecovery from '@/components/payment/OpenPlatformVideoRecovery.vue'
 
 interface Application {
+  smart_routing?: boolean
+  created_at?: string
   permissions: string[]
   version: number
   masked_key?: string
@@ -303,6 +314,9 @@ interface Package {
 }
 
 interface ApplicationKey {
+  created_at?: string
+  current_concurrency?: number | null
+  runtime_store?: string
   masked_key?: string
   can_reveal?: boolean
   id: number
@@ -324,6 +338,7 @@ interface RechargeOrder {
 const { t } = useI18n()
 const route = useRoute()
 const admin = computed(() => route.path.startsWith('/admin/'))
+const finance = computed(() => route.path === '/open-platform/finance')
 const api = computed(() => (admin.value ? '/admin' : '/user') + '/open-platform')
 const tabs = computed(() => admin.value ? ['applications', 'orders'] : ['applications'])
 const tab = ref('applications')
@@ -367,7 +382,7 @@ let createRequest = ''
 let createBody = ''
 function example(model: string) {
   const body = JSON.stringify({ model, messages: [{ role: 'user', content: 'Hello' }] })
-  const external = selected.value?.mode === 'merchant' ? ' -H "X-External-User-Id: $EXTERNAL_USER_ID"' : ''
+  const external = selected.value?.mode === 'merchant' && !selected.value.smart_routing ? ' -H "X-External-User-Id: $EXTERNAL_USER_ID"' : ''
   return `curl "${modelBase}/chat/completions" -H "Authorization: Bearer $APP_KEY"${external} -H "Content-Type: application/json" -d '${body.replace(/'/g, "\\u0027")}'`
 }
 function activate(row: Application) {
@@ -444,7 +459,7 @@ async function copyText(value: string) {
   })
 }
 const columns = (fields: string[]) => fields.map(key => ({ key, label: t('openPlatform.column.' + key) }))
-const applicationColumns = computed(() => columns(['id', 'name', 'masked_key', 'mode', 'status', 'actions']))
+const applicationColumns = computed(() => columns(['id', 'name', 'masked_key', ...(admin.value ? ['mode'] : ['created_at']), 'status', 'actions']))
 const orderColumns = computed(() => columns(['order_id', 'merchant_order_no', 'package_name', 'pay_amount', 'status', 'actions']))
 
 async function perform(action: () => Promise<void>) {
@@ -557,7 +572,7 @@ function createApplication(event: SubmitEvent) {
   if (!name || Array.from(name).length > 100) return invalid('name', 'invalidApplicationName')
   if (Array.from(purpose).length > 500) return invalid('purpose', 'invalidApplicationPurpose')
 
-  const payload = admin.value ? { owner_id, name, purpose, mode } : { name, purpose, mode }
+  const payload = admin.value ? { owner_id, name, purpose, mode } : { name, purpose }
   applicationError.value = ''
   return perform(async () => {
     creatingApplication.value = true
@@ -633,11 +648,20 @@ function showApplication(row: Application) {
     wallet.value = undefined
     if (row.status !== 'active') return
     const path = applicationPath()
+    if (!admin.value && !finance.value) {
+      keys.value = (await apiClient.get<ApplicationKey[]>(path + '/keys')).data
+      if (!row.smart_routing) inferenceGroups.value = (await apiClient.get<typeof inferenceGroups.value>(path + '/inference-groups')).data
+      return
+    }
+    if (finance.value) {
+      wallet.value = (await apiClient.get<typeof wallet.value>(path + '/wallet')).data
+      return
+    }
     const [balance, issued] = await Promise.all([
       apiClient.get<{ available: string; reserved: string }>(path + '/wallet'),
       apiClient.get<ApplicationKey[]>(path + '/keys'),
     ])
-    inferenceGroups.value = (await apiClient.get<{ id: number; name: string; platform: string }[]>(path + '/inference-groups')).data
+    if (!row.smart_routing) inferenceGroups.value = (await apiClient.get<{ id: number; name: string; platform: string }[]>(path + '/inference-groups')).data
     if (!inferenceGroups.value.some(g => g.id === row.inference_group_id)) {
       inferenceKey.value = 0
       row.inference_group_id = undefined
@@ -727,6 +751,7 @@ function issueKey() {
 }
 
 function revoke(id: number) {
+  if (!window.confirm(t('openPlatform.deleteWarning'))) return
   return perform(async () => {
     const path = applicationPath() + '/keys'
     await apiClient.delete(path + '/' + id)
@@ -766,5 +791,27 @@ function orderAction(id: number, action: string) {
 }
 
 watch(admin, () => switchTab('applications'))
-onMounted(load)
+let timer: ReturnType<typeof setInterval>
+let polling = false
+async function refreshSlots() {
+  const current = keys.value
+  if (polling || document.hidden || busy.value || !selected.value || !current.length || showPayment.value) return
+  polling = true
+  try {
+    const { data } = await apiClient.get<ApplicationKey[]>(applicationPath() + '/keys', { params: { before: keysBefore.value } })
+    if (keys.value !== current || busy.value) return
+    if (!data.some(k => k.id === revealed.value?.id && !k.revoked_at)) revealed.value = undefined
+    keys.value = data
+  } catch {
+    current.forEach(k => { k.current_concurrency = null })
+  } finally {
+    polling = false
+  }
+}
+watch(finance, () => { selected.value = undefined; keys.value = []; revealed.value = undefined })
+onMounted(() => {
+  void load()
+  timer = setInterval(refreshSlots, 5000)
+})
+onBeforeUnmount(() => clearInterval(timer))
 </script>

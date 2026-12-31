@@ -87,7 +87,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			return
 		}
 
-		if scope, application := service.OpenPlatformBillingFromContext(c.Request.Context()); application {
+		if scope, application := service.OpenPlatformRouteFromContext(c.Request.Context()); application {
 			if !scope.AllowsRouteKey(apiKey) {
 				abortWithGoogleError(c, http.StatusForbidden, "应用模型分组必须支持积分结算")
 				return

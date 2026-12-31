@@ -67,6 +67,10 @@ func (s *OpenPlatform) WalletAccess(ctx context.Context, token, permission strin
 	if permission == "usage:read" {
 		return 0, scope, nil
 	}
+	if app.Smart && app.InferenceKeyID != nil {
+		scope.Smart = true
+		return *app.InferenceKeyID, scope, nil
+	}
 	group, e := s.BoundInferenceGroup(ctx, app)
 	if e != nil || group == nil || app.InferenceKeyID == nil {
 		return 0, scope, ErrGroupNotAllowed

@@ -24,24 +24,24 @@ curl "$URL" -H "Authorization: Bearer $ACCESS_TOKEN"
 # 同一次创建重试时复用相同的请求编号
 curl "$URL" -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $REQUEST_ID" \
-  -d '{"name":"商城助手","mode":"shared"}'
+  -d '{"name":"商城助手"}'
 
 curl -X PATCH "$URL/10001" -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"version":1,"name":"商城客服","permissions":["app:read","inference"]}'
 ```
 
-GET 按应用 ID 倒序，每次最多 100 条。下一页用 `?before=末条应用ID`。POST 必填 `name`（1 至 100 字），`mode` 默认 `shared`，也可选 `merchant`。可选请求头 `Idempotency-Key` 最长 128 字节，重用编号但修改内容会返回 409。
+GET 按应用 ID 倒序，每次最多 100 条。下一页用 `?before=末条应用ID`。POST 必填 `name`（1 至 100 字），省略 `mode` 创建智能分组应用，响应的 `smart_routing` 为 true。历史接口显式传入 `shared` 或 `merchant` 时沿用原行为。可选请求头 `Idempotency-Key` 最长 128 字节，重用编号但修改内容会返回 409。
 
 PATCH 需提交当前 `version`。仅支持修改 `name` 和 `permissions`，至少提交一项。权限数组整组替换，空数组关闭全部接口。创建时省略权限默认开启 `app:read`、`inference`、`recharge`、`merchants:manage`、`points:transfer`、`usage:read`、`webhook:manage`。每把 Key 的实际权限为应用权限和自身权限的交集。
 
 成功时 `code` 为 0。创建和修改返回单个应用，列表的 `data` 为相同结构的数组。
 
 ```json
-{"code":0,"data":{"id":10001,"name":"商城客服","mode":"shared","status":"active","permissions":["app:read","inference"],"masked_key":"opk_abcd…8592","version":2}}
+{"code":0,"data":{"id":10001,"name":"商城客服","status":"active","permissions":["app:read","inference"],"masked_key":"opk_abcd…8592","version":2}}
 ```
 
-接口只返回脱敏 Key。密钥查看、吊销和分组绑定需使用本人控制台。模型、余额、充值和账单使用[应用密钥](./quick-start.md)。商城绑定需另行取得商家授权。
+接口只返回脱敏 Key。密钥查看、复制和删除请使用本人官网或控制台。模型、余额、充值和账单使用[应用密钥](./quick-start.md)。商城绑定需另行取得商家授权。
 
 ## 其他服务端示例
 

@@ -120,7 +120,7 @@ func delegatedIdentity(c *gin.Context) (delegatedGrant, bool) {
 }
 
 func applicationSummary(a service.OpenPlatformApplication) gin.H {
-	return gin.H{"id": a.ID, "name": a.Name, "mode": a.Mode, "status": a.Status, "permissions": a.Permissions, "masked_key": a.MaskedKey, "version": a.Version}
+	return gin.H{"id": a.ID, "name": a.Name, "mode": a.Mode, "created_at": a.CreatedAt, "smart_routing": a.Smart, "status": a.Status, "permissions": a.Permissions, "masked_key": a.MaskedKey, "version": a.Version}
 }
 
 // 该入口只收发应用元数据，不能复用商城或面板的密钥路由。
@@ -158,9 +158,7 @@ func (h openPlatformHandler) delegatedApplications(c *gin.Context) {
 		if !openPlatformBody(c, &in) {
 			return
 		}
-		if in.Mode == "" {
-			in.Mode = "shared"
-		}
+
 		a, err = h.platform.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner, Name: in.Name, Mode: in.Mode, Permissions: in.Permissions, SourceClient: g.Client, CreationID: c.GetHeader("Idempotency-Key")}, false)
 	case "PATCH":
 		id, ok := openPlatformID(c, "app_id")
@@ -214,7 +212,7 @@ func (h openPlatformHandler) keyModels(c *gin.Context, a service.OpenPlatformApp
 	openPlatformResult(c, rows, e)
 }
 func (h openPlatformHandler) applicationModels(ctx context.Context, a service.OpenPlatformApplication, id int64) ([]string, error) {
-	if h.catalog == nil || h.routeKeys == nil || a.InferenceKeyID == nil || a.InferenceGroupID == nil {
+	if h.catalog == nil || h.routeKeys == nil || a.InferenceKeyID == nil || (!a.Smart && a.InferenceGroupID == nil) {
 		return nil, service.ErrGroupNotAllowed
 	}
 	if err := h.platform.CheckModelKey(ctx, a, id); err != nil {
@@ -223,6 +221,15 @@ func (h openPlatformHandler) applicationModels(ctx context.Context, a service.Op
 	k, err := h.routeKeys.GetByID(ctx, *a.InferenceKeyID)
 	if err != nil {
 		return nil, err
+	}
+	if a.Smart {
+		if k == nil || !k.IsActive() || k.UserID != a.OwnerID || k.RoutingMode != "smart" || k.RoutingStrategy != "auto" {
+			return nil, service.ErrGroupNotAllowed
+		}
+		if e := h.routeKeys.PrepareApplicationGroups(ctx, k, false); e != nil {
+			return nil, e
+		}
+		return h.catalog.smartApplicationModels(ctx, k), nil
 	}
 	if k == nil || !k.IsActive() || k.UserID != a.OwnerID || k.Group == nil || k.Group.ID != *a.InferenceGroupID || !k.Group.IsExclusive {
 		return nil, service.ErrGroupNotAllowed
@@ -249,4 +256,14 @@ func (h *GatewayHandler) ApplicationModelIDs(ctx context.Context, g *service.Gro
 	}
 	filter := h.gatewayService.ChannelModelFilter(ctx, &g.ID)
 	return append([]string{}, filter.FilterIDs(ids)...)
+}
+
+// 目录与推理共用专属模型准入，不能从普通模型目录补全。
+func (h *GatewayHandler) smartApplicationModels(ctx context.Context, key *service.APIKey) []string {
+	out := []string{}
+	for _, group := range key.SmartGroups {
+		out = append(out, h.ApplicationModelIDs(ctx, group)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

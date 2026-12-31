@@ -130,7 +130,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 
 		if appRequest {
-			scope, _ := service.OpenPlatformBillingFromContext(c.Request.Context())
+			scope, _ := service.OpenPlatformRouteFromContext(c.Request.Context())
 			if !scope.AllowsRouteKey(apiKey) {
 				AbortWithError(c, http.StatusForbidden, "OPEN_PLATFORM_ROUTE_REQUIRED", "应用模型分组不可用")
 				return
