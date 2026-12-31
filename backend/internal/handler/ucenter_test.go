@@ -3,7 +3,12 @@ package handler
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/alicebob/miniredis/v2"
@@ -13,6 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -123,4 +131,29 @@ func TestGenericOIDCUsesUCenterAccountFlow(t *testing.T) {
 	callback := httptest.NewRecorder()
 	router.ServeHTTP(callback, httptest.NewRequest("GET", "/callback", nil))
 	require.Equal(t, 400, callback.Code)
+}
+
+func TestUCenterEncryptedCredential(t *testing.T) {
+	dir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	path := filepath.Join(dir, "key.pem")
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0600))
+	t.Setenv("SUB2API_UCENTER_KEY_FILE", path)
+	path = filepath.Join(dir, "business.enc")
+	t.Setenv("SUB2API_UCENTER_SECRET_FILE", path)
+	t.Setenv("SUB2API_UCENTER_SECRET", "wrong")
+	_, err = ucBusinessSecret()
+	require.Error(t, err)
+	secret := strings.Repeat("a", 43)
+	data, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, &key.PublicKey, []byte(secret), nil)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0600))
+	got, err := ucBusinessSecret()
+	require.NoError(t, err)
+	require.Equal(t, secret, got)
+	data[0] ^= 1
+	require.NoError(t, os.WriteFile(path, data, 0600))
+	_, err = ucBusinessSecret()
+	require.Error(t, err)
 }

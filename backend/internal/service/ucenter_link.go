@@ -7,13 +7,14 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/google/uuid"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // UCenterIdentity 来自两个已校验的授权结果，Remote 为平台留存的历史编号。
 type UCenterIdentity struct {
-	UID, Account, Number, External string
-	Remote                         int64
+	UID, Account, Number, External, Receipt string
+	Remote                                  int64
 }
 type UCenterLink struct {
 	User      int64
@@ -43,9 +44,16 @@ func (s *OpenPlatform) ReserveIdentity(ctx context.Context, i UCenterIdentity, e
 	return s.reserveIdentity(ctx, i, existing, nil, false)
 }
 
+// IsDirectMember 限定仅由中心会员流程创建的独立身份。
+func IsDirectMember(external string) bool {
+	raw, ok := strings.CutPrefix(external, "ucenter:")
+	id, e := strconv.ParseInt(raw, 10, 64)
+	return ok && e == nil && id > 0 && strconv.FormatInt(id, 10) == raw
+}
+
 // ReserveAuthorizedIdentity 仅在 Platform 与中心身份均已核验、用户同意开通后使用。
 func (s *OpenPlatform) ReserveAuthorizedIdentity(ctx context.Context, i UCenterIdentity, existing string, create func(context.Context, string) (*User, error)) (UCenterLink, error) {
-	if !IsPortalPersonalAccount(i.External) {
+	if !IsPortalPersonalAccount(i.External) && !(i.External == "ucenter:"+i.UID && i.Remote == 0) {
 		return UCenterLink{}, ErrIdentityConflict
 	}
 	return s.reserveIdentity(ctx, i, existing, create, false)
@@ -53,8 +61,9 @@ func (s *OpenPlatform) ReserveAuthorizedIdentity(ctx context.Context, i UCenterI
 
 func (s *OpenPlatform) reserveIdentity(ctx context.Context, i UCenterIdentity, existing string, create func(context.Context, string) (*User, error), preprovision bool) (UCenterLink, error) {
 	var result UCenterLink
+	direct := i.External == "ucenter:"+i.UID && i.Remote == 0 && !preprovision && create != nil
 	uid, parseErr := strconv.ParseInt(i.UID, 10, 64)
-	if s == nil || parseErr != nil || uid <= 0 || strconv.FormatInt(uid, 10) != i.UID || i.Remote < 0 || i.Account == "" || (!IsPortalPersonalAccount(i.External) && (preprovision || i.External != "")) {
+	if s == nil || parseErr != nil || uid <= 0 || strconv.FormatInt(uid, 10) != i.UID || i.Remote < 0 || i.Account == "" || (!direct && !IsPortalPersonalAccount(i.External) && (preprovision || i.External != "")) {
 		return result, ErrIdentityConflict
 	}
 	tx, err := s.db.Tx(ctx)
@@ -63,7 +72,7 @@ func (s *OpenPlatform) reserveIdentity(ctx context.Context, i UCenterIdentity, e
 	}
 	defer tx.Rollback()
 	db := tx.Client()
-	if IsPortalPersonalAccount(i.External) {
+	if direct || IsPortalPersonalAccount(i.External) {
 		_, err = db.ExecContext(ctx, "INSERT INTO ucenter_user_links(global_uid,account_id,account_no,external_id,operation_id,accepted_at,authorization_started) VALUES($1,$2,$3,$4,$5,now(),$6) ON CONFLICT DO NOTHING", i.UID, i.Account, i.Number, i.External, uuid.NewString(), !preprovision)
 		if err != nil {
 			return result, err
@@ -71,7 +80,7 @@ func (s *OpenPlatform) reserveIdentity(ctx context.Context, i UCenterIdentity, e
 	}
 	var external string
 	var authorized bool
-	err = openPlatformOne(ctx, db, "SELECT COALESCE(user_id,0),operation_id,accepted_at,COALESCE(link_id::text,''),external_id,authorization_started FROM ucenter_user_links WHERE global_uid=$1 AND account_id=$2 AND status IN ('pending','active') FOR UPDATE", []any{i.UID, i.Account}, &result.User, &result.Operation, &result.Accepted, &result.Link, &external, &authorized)
+	err = openPlatformOne(ctx, db, "SELECT COALESCE(user_id,0),operation_id,accepted_at,COALESCE(link_id::text,''),external_id,authorization_started FROM ucenter_user_links WHERE global_uid=$1 AND account_id=$2 AND (account_no IS NULL OR account_no=$3) AND status IN ('pending','active') FOR UPDATE", []any{i.UID, i.Account, i.Number}, &result.User, &result.Operation, &result.Accepted, &result.Link, &external, &authorized)
 	if errors.Is(err, errOpenPlatformNotFound) {
 		var conflict bool
 		err = openPlatformOne(ctx, db, "SELECT EXISTS (SELECT 1 FROM ucenter_user_links WHERE global_uid=$1 OR account_id=$2 OR external_id=NULLIF($3,''))", []any{i.UID, i.Account, i.External}, &conflict)
@@ -86,7 +95,26 @@ func (s *OpenPlatform) reserveIdentity(ctx context.Context, i UCenterIdentity, e
 	if err != nil {
 		return result, err
 	}
-	if (i.External != "" && i.External != external) || !IsPortalPersonalAccount(external) {
+	if i.Receipt != "" && result.Link != "" && i.Receipt != result.Link {
+		return result, ErrIdentityConflict
+	}
+	// 独立开户后首次关联平台，须带有同一中心会员的现行回执，且平台没有另一历史账号。
+	if external == "ucenter:"+i.UID && IsPortalPersonalAccount(i.External) && create != nil && !preprovision && i.Remote == 0 && result.User > 0 && result.Link != "" && i.Receipt == result.Link && existing == strconv.FormatInt(result.User, 10) {
+		for _, q := range []string{
+			"UPDATE users SET external_id=$1,updated_at=now() WHERE id=$2 AND external_id=$3 AND role='user' AND status='active' AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM users WHERE external_id=$1)",
+			"UPDATE ucenter_user_links SET external_id=$1,updated_at=now() WHERE user_id=$2 AND external_id=$3 AND status='active'",
+		} {
+			changed, e := db.ExecContext(ctx, q, i.External, result.User, external)
+			if e != nil {
+				return result, ErrIdentityConflict
+			}
+			if n, e := changed.RowsAffected(); e != nil || n != 1 {
+				return result, ErrIdentityConflict
+			}
+		}
+		external = i.External
+	}
+	if (i.External != "" && i.External != external) || (!IsPortalPersonalAccount(external) && external != "ucenter:"+i.UID) {
 		return result, ErrIdentityConflict
 	}
 	result.External = external

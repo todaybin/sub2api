@@ -43,7 +43,7 @@ func ucConfig() config.OIDCConnectConfig {
 
 type ucFlow struct {
 	Identity        service.UCenterIdentity
-	Direct          bool
+	Direct, OPC     bool
 	Verifier, Nonce string
 }
 
@@ -87,11 +87,11 @@ func (h *Handlers) UCenterStart(cache *redis.Client) gin.HandlerFunc {
 }
 
 func startUCenterFlow(c *gin.Context, cache *redis.Client, identity service.UCenterIdentity, direct bool) (string, error) {
-	if cache == nil || ucID() == "" || os.Getenv("SUB2API_UCENTER_SECRET") == "" || os.Getenv("SUB2API_UCENTER_KEY_FILE") == "" {
+	if cache == nil || ucID() == "" || (os.Getenv("SUB2API_UCENTER_SECRET") == "" && os.Getenv("SUB2API_UCENTER_SECRET_FILE") == "") || os.Getenv("SUB2API_UCENTER_KEY_FILE") == "" {
 		return "", errUC
 	}
 	state, cookie := platformRandom(), platformRandom()
-	f := ucFlow{Identity: identity, Verifier: platformRandom(), Nonce: platformRandom(), Direct: direct}
+	f := ucFlow{Identity: identity, Verifier: platformRandom(), Nonce: platformRandom(), Direct: direct, OPC: direct && c.Query("source") == "opc"}
 	target, e := buildOIDCAuthorizeURL(ucConfig(), state, f.Nonce, platformDigest(f.Verifier), ucCallback)
 	if e != nil {
 		return "", e
@@ -115,24 +115,54 @@ func startUCenterFlow(c *gin.Context, cache *redis.Client, identity service.UCen
 }
 
 func ucHash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
-func ucSign(path, method, access, proof, op string, form url.Values) error {
+func ucPrivateKey() (*rsa.PrivateKey, error) {
 	keyFile, e := os.ReadFile(os.Getenv("SUB2API_UCENTER_KEY_FILE"))
 	if e != nil {
-		return errUC
+		return nil, errUC
 	}
 	block, _ := pem.Decode(keyFile)
 	if block == nil {
-		return errUC
+		return nil, errUC
 	}
 	key, e := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if e != nil {
 		v, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return errUC
+			return nil, errUC
 		}
 		key, _ = v.(*rsa.PrivateKey)
 	}
 	if key == nil || key.N.BitLen() < 2048 {
+		return nil, errUC
+	}
+	return key, nil
+}
+
+func ucBusinessSecret() (string, error) {
+	path := os.Getenv("SUB2API_UCENTER_SECRET_FILE")
+	if path == "" {
+		if v := os.Getenv("SUB2API_UCENTER_SECRET"); v != "" {
+			return v, nil
+		}
+		return "", errUC
+	}
+	key, err := ucPrivateKey()
+	if err != nil {
+		return "", errUC
+	}
+	ciphertext, err := os.ReadFile(path)
+	if err != nil || len(ciphertext) != key.Size() {
+		return "", errUC
+	}
+	plain, err := rsa.DecryptOAEP(sha256.New(), nil, key, ciphertext, nil)
+	if err != nil || len(plain) != 43 {
+		return "", errUC
+	}
+	return string(plain), nil
+}
+func ucSign(path, method, access, proof, op string, form url.Values) error {
+	key, e := ucPrivateKey()
+	if e != nil {
 		return errUC
 	}
 	form.Set("timestamp", strconv.FormatInt(time.Now().Unix(), 10))
@@ -191,7 +221,11 @@ func ucRequest(ctx context.Context, method, path, access, proof, op string, form
 func ucToken(ctx context.Context, form url.Values) (oidcTokenResponse, error) {
 	var token oidcTokenResponse
 	form.Set("appid", ucID())
-	form.Set("secret", os.Getenv("SUB2API_UCENTER_SECRET"))
+	secret, e := ucBusinessSecret()
+	if e != nil {
+		return token, e
+	}
+	form.Set("secret", secret)
 	err := ucRequest(ctx, "POST", "/oauth/token", "", "", "", form, &token)
 	if err != nil || token.AccessToken == "" {
 		return token, errUC
@@ -318,10 +352,18 @@ func (h *Handlers) UCenterComplete(cache *redis.Client) gin.HandlerFunc {
 			return
 		}
 		// OIDC sub 按应用体系隔离。会员接口的 account_id 是中心账号编号。
-		i.Account = member.Account
+		i.Account, i.Receipt = member.Account, member.Link
 		p := h.Payment.Platform()
 		var link service.UCenterLink
-		if f.Direct || os.Getenv("SUB2API_UCENTER_PREPROVISION") == "1" {
+		if f.Direct && (member.External == "" || f.OPC) && os.Getenv("SUB2API_UCENTER_PREPROVISION") != "1" {
+			i, e = resolveUCenterOwner(ctx, i)
+			if e == nil && f.OPC && !service.IsPortalPersonalAccount(i.External) {
+				e = service.ErrIdentityConflict
+			}
+			if e == nil {
+				link, e = p.ReserveAuthorizedIdentity(ctx, i, member.External, h.Admin.Provisioning.CreatePersonalUser)
+			}
+		} else if f.Direct || os.Getenv("SUB2API_UCENTER_PREPROVISION") == "1" {
 			link, e = p.ReserveIdentity(ctx, i, member.External)
 		} else {
 			link, e = p.ReserveAuthorizedIdentity(ctx, i, member.External, h.Admin.Provisioning.CreatePersonalUser)
@@ -346,7 +388,7 @@ func (h *Handlers) UCenterComplete(cache *redis.Client) gin.HandlerFunc {
 				return
 			}
 		}
-		if p.ActivateIdentity(ctx, i, link, member.Link) != nil {
+		if (link.Link != "" && link.Link != member.Link) || p.ActivateIdentity(ctx, i, link, member.Link) != nil {
 			fail()
 			return
 		}
@@ -421,4 +463,44 @@ func (h *Handlers) UCenterRevoked(c *gin.Context) {
 		return
 	}
 	c.Status(200)
+}
+
+// 仅把中心核验过的会员编号送到固定服务端，查询失败不能按新用户开户。
+func resolveUCenterOwner(ctx context.Context, i service.UCenterIdentity) (service.UCenterIdentity, error) {
+	key := os.Getenv("ZOOMTK_SUB2API_INTROSPECTION_SECRET")
+	if len(key) < 32 {
+		return i, errUC
+	}
+	payload, _ := json.Marshal(map[string]string{"global_uid": i.UID, "account_no": i.Number})
+	req, err := http.NewRequestWithContext(ctx, "POST", platformAPI+"/sub2api/identity", strings.NewReader(string(payload)))
+	if err != nil {
+		return i, errUC
+	}
+	req.Header.Set("X-Sub2API-Service", key)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := introspectionClient.Do(req)
+	if err != nil {
+		return i, errUC
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 409 {
+		return i, service.ErrIdentityConflict
+	}
+	var v struct {
+		Status   string
+		External string `json:"external_id"`
+		Remote   int64  `json:"user_id"`
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&v) != nil {
+		return i, errUC
+	}
+	switch {
+	case v.Status == "absent" && v.External == "" && v.Remote == 0:
+		i.External = "ucenter:" + i.UID
+	case v.Status == "verified" && service.IsPortalPersonalAccount(v.External) && v.Remote >= 0:
+		i.External, i.Remote = v.External, v.Remote
+	default:
+		return i, service.ErrIdentityConflict
+	}
+	return i, nil
 }

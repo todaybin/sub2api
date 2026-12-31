@@ -563,6 +563,21 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 	if filters.Role != "" {
 		q = q.Where(dbuser.RoleEQ(filters.Role))
 	}
+	if filters.OwnerID > 0 {
+		q = q.Where(dbuser.IDEQ(filters.OwnerID))
+	}
+	if filters.ApplicationID > 0 {
+		q = q.Where(func(s *entsql.Selector) {
+			a := entsql.Table("open_platform_applications")
+			s.Where(entsql.In(s.C("id"), entsql.Select(a.C("owner_id")).From(a).Where(entsql.EQ(a.C("id"), filters.ApplicationID))))
+		})
+	}
+	if filters.AccountNo != "" {
+		q = q.Where(func(s *entsql.Selector) {
+			l := entsql.Table("ucenter_user_links")
+			s.Where(entsql.In(s.C("id"), entsql.Select(l.C("user_id")).From(l).Where(entsql.And(entsql.EQ(l.C("status"), "active"), entsql.EQ(l.C("account_no"), filters.AccountNo)))))
+		})
+	}
 	if filters.Search != "" {
 		q = q.Where(
 			dbuser.Or(
@@ -637,6 +652,29 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 		userMap[u.ID] = &outUsers[len(outUsers)-1]
 	}
 
+	// 按当前页批量查询归属，受限管理账号和普通用户不加载这些字段。
+	if filters.IncludeOwnership {
+		rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, `SELECT u.id,coalesce(l.status,''),case when l.status='active' then coalesce(l.account_no,'') else '' end,coalesce(a.total,0)
+ FROM users u LEFT JOIN ucenter_user_links l ON l.user_id=u.id AND l.external_id=u.external_id
+ LEFT JOIN (SELECT owner_id,count(*) total FROM open_platform_applications WHERE owner_id=ANY($1) GROUP BY owner_id) a ON a.owner_id=u.id WHERE u.id=ANY($1)`, pq.Array(userIDs))
+		if err != nil {
+			return nil, nil, fmt.Errorf("查询用户应用归属: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, total int64
+			var status, number string
+			if err := rows.Scan(&id, &status, &number, &total); err != nil {
+				return nil, nil, err
+			}
+			if u := userMap[id]; u != nil {
+				u.UnifiedStatus, u.UnifiedAccount, u.ApplicationCount = status, number, total
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, nil, err
+		}
+	}
 	shouldLoadSubscriptions := filters.IncludeSubscriptions == nil || *filters.IncludeSubscriptions
 	if shouldLoadSubscriptions {
 		// Batch load active subscriptions with groups to avoid N+1.

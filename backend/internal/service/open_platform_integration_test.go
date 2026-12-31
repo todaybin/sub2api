@@ -29,6 +29,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -136,6 +137,51 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		require.Error(t, hub.CheckPortalOwner(ctx, owner.ID, "workmesh:test:personal:workmesh:user:42"))
 	})
 	t.Run("ucenter", func(t *testing.T) { testUCenterGrant(t, ctx, client, hub, owner.ID) })
+	t.Run("直接开户与平台复用", func(t *testing.T) {
+		i := service.UCenterIdentity{UID: "1000000000051", Account: uuid.NewString(), Number: "0123456851", External: "ucenter:1000000000051"}
+		create := func(ctx context.Context, external string) (*service.User, error) {
+			row, e := dbent.TxFromContext(ctx).Client().User.Create().SetExternalID(external).SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").SetBalance(51).Save(ctx)
+			if e != nil {
+				return nil, e
+			}
+			return &service.User{ID: row.ID}, nil
+		}
+		link, e := hub.ReserveAuthorizedIdentity(ctx, i, "", create)
+		require.NoError(t, e)
+		receipt := uuid.NewString()
+		require.NoError(t, hub.ActivateIdentity(ctx, i, link, receipt))
+		a, e := hub.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: link.User, Name: "统一账号应用"}, false)
+		require.NoError(t, e)
+		i.External = "workmesh:test:personal:workmesh:user:51"
+		_, e = hub.ReserveAuthorizedIdentity(ctx, i, fmt.Sprint(owner.ID), create)
+		require.ErrorIs(t, e, service.ErrIdentityConflict)
+		i.Receipt = uuid.NewString()
+		_, e = hub.ReserveAuthorizedIdentity(ctx, i, fmt.Sprint(link.User), create)
+		require.ErrorIs(t, e, service.ErrIdentityConflict)
+		i.Receipt = receipt
+		migrated, e := hub.ReserveAuthorizedIdentity(ctx, i, fmt.Sprint(link.User), create)
+		require.NoError(t, e)
+		require.Equal(t, link.User, migrated.User)
+		require.NoError(t, hub.ActivateIdentity(ctx, i, migrated, receipt))
+		rows, e := hub.FilterApplications(ctx, link.User, 0, a.ID)
+		require.NoError(t, e)
+		require.Len(t, rows, 1)
+		rows, e = hub.FilterApplications(ctx, owner.ID, 0, a.ID)
+		require.NoError(t, e)
+		require.Empty(t, rows)
+		users := repository.NewUserRepository(client, db)
+		for _, f := range []service.UserListFilters{{OwnerID: link.User}, {ApplicationID: a.ID}, {AccountNo: i.Number}} {
+			f.IncludeOwnership = true
+			matches, _, e := users.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, f)
+			require.NoError(t, e)
+			require.Len(t, matches, 1)
+			require.Equal(t, link.User, matches[0].ID)
+			require.Equal(t, i.Number, matches[0].UnifiedAccount)
+			require.Equal(t, i.External, matches[0].ExternalID)
+			require.EqualValues(t, 1, matches[0].ApplicationCount)
+			require.EqualValues(t, 51, matches[0].Balance)
+		}
+	})
 	t.Run("ucenter_preprovision", func(t *testing.T) { testUCenterPreprovision(t, ctx, client, hub) })
 	child, err := client.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPasswordHash("test").Save(ctx)
 	require.NoError(t, err)
@@ -592,6 +638,19 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 				var count int
 				require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM open_platform_transfers WHERE merchant_id=$1", target).Scan(&count))
 				require.Equal(t, 1, count)
+				report, err := hub.AccountPoints(ctx, owner.ID, app.ID, 0, 0)
+				require.NoError(t, err)
+				require.NotEmpty(t, report.Transfers)
+				older, e := hub.AccountPoints(ctx, owner.ID, app.ID, 0, report.Transfers[0].ID)
+				require.NoError(t, e)
+				for _, row := range older.Transfers {
+					require.NotEqual(t, target, row.MerchantID)
+				}
+				foreign, e := hub.AccountPoints(ctx, owner.ID, 0, 0, 0)
+				require.NoError(t, e)
+				require.Empty(t, foreign.Transfers)
+				require.Equal(t, target, report.Transfers[0].MerchantID)
+				require.Equal(t, "allocate", report.Transfers[0].Direction)
 			}
 			balance, err := hub.Wallet(ctx, app.ID, target)
 			require.NoError(t, err)
@@ -1148,4 +1207,33 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 		_, err = hub.Authenticate(ctx, key.Secret, "app:read")
 		require.Error(t, err)
 	})
+	t.Run("本人积分结算与店铺请求关联", func(t *testing.T) {
+		a, e := hub.CreateApplication(ctx, service.OpenPlatformApplicationInput{OwnerID: owner.ID, Name: "代付核对"}, false)
+		require.NoError(t, e)
+		group, e := client.Group.Create().SetName("店铺代付积分组").SetIsExclusive(true).SetPlatform("openai").SetAllowPointsBilling(true).SetPointsPerUsd(100).Save(ctx)
+		require.NoError(t, e)
+		_, e = db.ExecContext(ctx, "UPDATE users SET points_balance=100,points_reserved=0 WHERE id=$1", owner.ID)
+		require.NoError(t, e)
+		prior, e := hub.AccountPoints(ctx, owner.ID, a.ID, 0, 0)
+		require.NoError(t, e)
+		ref := strings.Repeat("a", 32)
+		appCtx := service.WithOpenPlatformBilling(ctx, service.OpenPlatformBillingScope{OwnerBilling: true, Smart: true, AppID: a.ID, OwnerID: owner.ID, ExternalRequestID: ref})
+		repo := repository.NewUserRepository(client, db).(service.PointsRepository)
+		rate, e := repo.ReservePoints(appCtx, "shop-personal", owner.ID, *a.InferenceKeyID, group.ID, 0.2)
+		require.NoError(t, e)
+		cmd := &service.UsageBillingCommand{RequestID: "shop-usage", BillingType: service.BillingTypePoints, APIKeyID: *a.InferenceKeyID, UserID: owner.ID, Model: "test", PointsReservationID: "shop-personal", PointsGroupID: group.ID, PointsPerUSD: rate, PointsCostUSD: 0.05}
+		_, e = repository.NewUsageBillingRepository(client, db).Apply(appCtx, cmd)
+		require.NoError(t, e)
+		report, e := hub.AccountPoints(ctx, owner.ID, a.ID, 0, 0)
+		require.NoError(t, e)
+		require.NotEmpty(t, report.Usage)
+		require.Equal(t, ref, report.Usage[0].Reference)
+		require.Equal(t, "5.00000000", report.Usage[0].Points)
+		require.NotEqual(t, prior.Spent, report.Spent)
+		require.Equal(t, "95.00000000", report.Available)
+		other, e := hub.AccountPoints(ctx, owner.ID, app.ID, 0, 0)
+		require.NoError(t, e)
+		require.Empty(t, other.Usage[0].Reference)
+	})
+
 }

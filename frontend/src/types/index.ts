@@ -104,6 +104,10 @@ export interface User {
 }
 
 export interface AdminUser extends User {
+  account_no?: string
+  ucenter_status?: string
+  application_count?: number
+  platform_linked?: boolean
   // Caller-owned metadata; not an account identity or uniqueness key.
   external_id?: string
   // 管理员备注（普通用户接口不返回）

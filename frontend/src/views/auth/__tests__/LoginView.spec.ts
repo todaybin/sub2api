@@ -103,7 +103,8 @@ describe('LoginView platform account entry', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('前往平台注册')
-    expect(wrapper.text()).toContain('使用 ZoomTK 平台登录')
+    expect(wrapper.text()).toContain('通过开放平台登录')
+    expect(wrapper.text()).toContain('首次使用统一账号登录')
     expect(wrapper.find('a[href="https://platform.zoomtk.com/page/developer-platform.html#register"]').exists()).toBe(true)
   })
 })

@@ -199,10 +199,10 @@
     <!-- Footer -->
     <template v-if="!backendModeEnabled && publicSettingsLoaded" #footer>
       <p class="text-gray-500 dark:text-dark-400">
-        注册个人账号后，可通过 OAuth2/OIDC 授权登录并激活模型账号。
+        首次使用统一账号登录时，请确认关联个人模型账号。
         <a href="https://platform.zoomtk.com/page/developer-platform.html#register" class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300">前往平台注册</a>
         <span class="mx-2">·</span>
-        <a :href="buildApiUrl('/auth/platform/start')" class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300">使用 OAuth2/OIDC 登录</a>
+        <a :href="buildApiUrl('/auth/platform/start')" class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300">通过开放平台登录</a>
       </p>
     </template>
   </AuthLayout>

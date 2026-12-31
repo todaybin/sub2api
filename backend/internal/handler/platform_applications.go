@@ -74,7 +74,7 @@ var introspectionClient = func() *http.Client {
 	return &http.Client{Transport: t, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }()
 
-func delegatedIdentity(c *gin.Context) (delegatedGrant, bool) {
+func delegatedIdentity(c *gin.Context, account bool) (delegatedGrant, bool) {
 	var g delegatedGrant
 	c.Header("Cache-Control", "no-store")
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
@@ -112,7 +112,12 @@ func delegatedIdentity(c *gin.Context) (delegatedGrant, bool) {
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&g) != nil {
 		return unavailable()
 	}
-	if !g.allows(c.Request.Method) {
+	if account {
+		if !g.allowsAccount() {
+			response.ErrorWithDetails(c, 403, "请单独授权账号服务", "INSUFFICIENT_SCOPE", nil)
+			return g, false
+		}
+	} else if !g.allows(c.Request.Method) {
 		response.ErrorWithDetails(c, 403, "缺少应用管理权限", "INSUFFICIENT_SCOPE", nil)
 		return g, false
 	}
@@ -125,7 +130,7 @@ func applicationSummary(a service.OpenPlatformApplication) gin.H {
 
 // 该入口只收发应用元数据，不能复用商城或面板的密钥路由。
 func (h openPlatformHandler) delegatedApplications(c *gin.Context) {
-	g, ok := delegatedIdentity(c)
+	g, ok := delegatedIdentity(c, false)
 	if !ok {
 		return
 	}
@@ -266,4 +271,46 @@ func (h *GatewayHandler) smartApplicationModels(ctx context.Context, key *servic
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+func (g delegatedGrant) allowsAccount() bool {
+	return g.Audience == "sub2api" && g.Client != "" && service.IsPortalPersonalAccount(g.External) && g.Scope == "openid profile sub2api:account:read"
+}
+
+// 套餐仅返回官方在售目录，创建订单、确认和付款都在收银台完成。
+func (h *PaymentHandler) delegatedAccount(c *gin.Context) {
+	g, ok := delegatedIdentity(c, true)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	platform := h.paymentService.OpenPlatform()
+	owner, err := platform.PlatformOwner(ctx, g.External)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	app := openPlatformCursor(c, "app_id")
+	report, err := platform.AccountPoints(ctx, owner, app, openPlatformCursor(c, "before"), openPlatformCursor(c, "transfer_before"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	plans, err := h.configService.ListPlansForSale(ctx)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	items := make([]gin.H, 0)
+	for _, p := range plans {
+		if p.ForSale {
+			items = append(items, gin.H{"id": p.ID, "name": p.Name, "group_id": p.GroupID, "price": p.Price, "currency": p.Currency})
+		}
+	}
+	packs, err := platform.Packages(ctx, false, 0)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"account": report, "plans": items, "packages": packs})
 }

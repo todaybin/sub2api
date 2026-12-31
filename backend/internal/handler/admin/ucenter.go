@@ -17,7 +17,7 @@ import (
 // requireCentralLogin 在两个集成开户入口同时生效，企业用户沿用既有流程。
 func requireCentralLogin(c *gin.Context, external string) bool {
 	if os.Getenv("SUB2API_UCENTER_ENABLED") == "1" && service.IsPortalPersonalAccount(external) {
-		response.Forbidden(c, "个人账号请通过 ZoomTK 统一授权开通")
+		response.Forbidden(c, "个人账号请通过 统一账号授权开通")
 		return true
 	}
 	return false
@@ -25,7 +25,7 @@ func requireCentralLogin(c *gin.Context, external string) bool {
 
 // CreatePersonalUser 在本地事务内建立已核验身份的普通用户。
 func (h *ProvisioningHandler) CreatePersonalUser(ctx context.Context, external string) (*service.User, error) {
-	if !service.IsPortalPersonalAccount(external) {
+	if !service.IsPortalPersonalAccount(external) && !service.IsDirectMember(external) {
 		return nil, service.ErrIdentityConflict
 	}
 	groups, e := h.adminService.GetAllGroups(ctx)

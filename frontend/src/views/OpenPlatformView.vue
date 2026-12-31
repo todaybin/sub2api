@@ -30,7 +30,14 @@
             @click="perform(refreshApplicationsAfterCreate)">{{ t('openPlatform.refresh') }}</button>
         </div>
 
+        <form v-if="admin" class="flex flex-wrap items-center gap-2" @submit.prevent="applyFilter">
+          <input v-model.trim="ownerInput" class="input max-w-48" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="所属用户编号" aria-label="所属用户编号" />
+          <input v-model.trim="appInput" class="input max-w-48" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="应用编号" aria-label="应用编号" />
+          <button class="btn btn-secondary" :disabled="busy">查询</button>
+          <button class="btn btn-secondary" type="button" :disabled="busy" @click="ownerInput='';appInput='';applyFilter()">重置</button>
+        </form>
         <DataTable :data="applications" :columns="applicationColumns" :loading="busy">
+          <template #cell-owner_id="{ row }"><a class="text-primary-600 underline" :href="'/admin/users?user_id='+row.owner_id">#{{ row.owner_id }}</a></template>
           <template #cell-mode="{ row }">{{ t('openPlatform.' + row.mode) }}</template>
           <template #cell-status="{ row }">{{ t('openPlatform.status.' + row.status) }}</template>
           <template #cell-actions="{ row }">
@@ -344,6 +351,15 @@ const tabs = computed(() => admin.value ? ['applications', 'orders'] : ['applica
 const tab = ref('applications')
 const selected = ref<Application>()
 const applications = ref<Application[]>([])
+const ownerInput = ref(typeof route.query?.owner_id === 'string' ? route.query.owner_id : '')
+const appInput = ref(typeof route.query?.app_id === 'string' ? route.query.app_id : '')
+const filter = ref({owner_id: ownerInput.value || undefined, app_id: appInput.value || undefined})
+function applyFilter() {
+  selected.value = undefined
+  applications.value = []
+  filter.value = {owner_id: ownerInput.value || undefined, app_id: appInput.value || undefined}
+  return load()
+}
 const makeApplication = () => ({ owner_id: undefined as number | undefined, name: '', purpose: '', mode: 'shared' as Application['mode'] })
 const application = ref(makeApplication())
 const applicationDialogOpen = ref(false)
@@ -459,7 +475,7 @@ async function copyText(value: string) {
   })
 }
 const columns = (fields: string[]) => fields.map(key => ({ key, label: t('openPlatform.column.' + key) }))
-const applicationColumns = computed(() => columns(['id', 'name', 'masked_key', ...(admin.value ? ['mode'] : ['created_at']), 'status', 'actions']))
+const applicationColumns = computed(() => columns(['id', 'name', 'masked_key', ...(admin.value ? ['owner_id','mode'] : ['created_at']), 'status', 'actions']))
 const orderColumns = computed(() => columns(['order_id', 'merchant_order_no', 'package_name', 'pay_amount', 'status', 'actions']))
 
 async function perform(action: () => Promise<void>) {
@@ -480,7 +496,7 @@ async function loadItems(cursor = pageCursor.value) {
   if (tab.value === 'orders') {
     orders.value = (await apiClient.get<RechargeOrder[]>(api.value + '/recharge-orders', { params: { merchant_order_no: orderFilter.value, before: pageCursor.value } })).data
   } else {
-    applications.value = (await apiClient.get<Application[]>(api.value + '/applications', { params: { before: cursor } })).data
+    applications.value = (await apiClient.get<Application[]>(api.value + '/applications', { params: { before: cursor, ...(admin.value ? filter.value : {}) } })).data
   }
 }
 
@@ -809,8 +825,30 @@ async function refreshSlots() {
   }
 }
 watch(finance, () => { selected.value = undefined; keys.value = []; revealed.value = undefined })
+// 店铺链接仅预选本人应用和在售套餐，付款仍需本人提交。
+async function loadCheckout() {
+  await load()
+  const app = Number(route.query?.app_id)
+  const pack = Number(route.query?.package_id)
+  if (!finance.value || admin.value || !Number.isSafeInteger(app) || app <= 0 || !Number.isSafeInteger(pack) || pack <= 0) return
+  let item = applications.value.find(row => row.id === app)
+  if (!item) {
+    await perform(async () => {
+      item = (await apiClient.get<Application>(api.value + '/applications/' + app + '/app')).data
+    })
+  }
+  if (item?.id !== app || item.status !== 'active' || !finance.value) return
+  await showApplication(item)
+  if (selected.value?.id !== app || error.value) return
+  await openPaymentInfo()
+  if (selected.value?.id === app && rechargePackages.value.some(row => row.id === pack)) {
+    rechargePackage.value = pack
+    await selectRechargePackage()
+  }
+}
+
 onMounted(() => {
-  void load()
+  void loadCheckout()
   timer = setInterval(refreshSlots, 5000)
 })
 onBeforeUnmount(() => clearInterval(timer))

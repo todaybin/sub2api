@@ -176,6 +176,24 @@ func (h *UserHandler) List(c *gin.Context) {
 		filters.IncludeSubscriptions = &includeSubscriptions
 	}
 
+	filters.IncludeOwnership = principal == nil && !isIntegrationRequest(c)
+	for _, field := range []string{"user_id", "app_id", "account_no"} {
+		if raw, ok := c.GetQuery(field); ok {
+			n, e := strconv.ParseInt(raw, 10, 64)
+			if !filters.IncludeOwnership || len(c.QueryArray(field)) != 1 || e != nil || n <= 0 || (field == "account_no" && (len(raw) != 10 || strings.Trim(raw, "0123456789") != "")) || (field != "account_no" && strconv.FormatInt(n, 10) != raw) {
+				response.BadRequest(c, "账号或应用编号无效")
+				return
+			}
+			switch field {
+			case "user_id":
+				filters.OwnerID = n
+			case "app_id":
+				filters.ApplicationID = n
+			case "account_no":
+				filters.AccountNo = raw
+			}
+		}
+	}
 	users, total, err := h.adminService.ListUsers(c.Request.Context(), page, pageSize, filters, sortBy, sortOrder)
 	if err != nil {
 		response.ErrorFrom(c, err)

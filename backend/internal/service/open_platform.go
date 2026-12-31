@@ -163,9 +163,14 @@ func openPlatformApplicationScan(a *OpenPlatformApplication) []any {
 }
 
 func (s *OpenPlatform) ListApplications(ctx context.Context, ownerID, before int64) ([]OpenPlatformApplication, error) {
+	return s.FilterApplications(ctx, ownerID, before, 0)
+}
+
+// FilterApplications 按所属用户和应用编号精确过滤，保留原有游标分页。
+func (s *OpenPlatform) FilterApplications(ctx context.Context, ownerID, before, appID int64) ([]OpenPlatformApplication, error) {
 	return openPlatformList(ctx, s.db, "SELECT "+openPlatformApplicationFields+`
-		FROM open_platform_applications WHERE ($1=0 OR owner_id=$1) AND ($2=0 OR id<$2)
-		ORDER BY id DESC LIMIT 100`, []any{ownerID, before}, func(rows *sql.Rows, a *OpenPlatformApplication) error {
+		FROM open_platform_applications WHERE ($1=0 OR owner_id=$1) AND ($2=0 OR id<$2) AND ($3=0 OR id=$3)
+		ORDER BY id DESC LIMIT 100`, []any{ownerID, before, appID}, func(rows *sql.Rows, a *OpenPlatformApplication) error {
 		return rows.Scan(openPlatformApplicationScan(a)...)
 	})
 }

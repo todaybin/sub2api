@@ -5,7 +5,7 @@ import OpenPlatformView from '../OpenPlatformView.vue'
 
 const { apiClient, route } = vi.hoisted(() => ({
   apiClient: { get: vi.fn(), post: vi.fn() },
-  route: { path: '/user/open-platform' },
+  route: { path: '/user/open-platform', query: {} as Record<string, string> },
 }))
 
 vi.mock('@/api/client', () => ({ apiClient }))
@@ -49,6 +49,7 @@ async function openDialog(admin = false) {
 }
 
 beforeEach(() => {
+  route.query = {}
   apiClient.get.mockReset().mockResolvedValue({ data: [] })
   apiClient.post.mockReset().mockResolvedValue({})
 })
@@ -180,6 +181,20 @@ describe('开放平台新增应用弹窗', () => {
 })
 
 describe('应用支付信息', () => {
+  it('店铺跳转仅预选本人应用和在售套餐，无需创建订单', async () => {
+    route.query = { app_id: '9', package_id: '12' }
+    apiClient.get.mockImplementation(async (path: string) => {
+      if (path.endsWith('/applications')) return { data: [application(9)] }
+      if (path.endsWith('/wallet')) return { data: { available: '0', reserved: '0' } }
+      if (path.endsWith('/recharge-packages')) return { data: [{ id: 12, name: '积分套餐', price: '10', currency: 'CNY', points: '1000' }] }
+      return { data: [] }
+    })
+    await mountPage(false, true)
+    expect(wrapper.get('select').element.value).toBe('12')
+    expect(apiClient.get).toHaveBeenCalledWith('/user/open-platform/applications/9/payment-methods', { params: { package_id: 12 } })
+    expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
   it('按后台套餐金额加载可用渠道并使用套餐 ID 创建订单', async () => {
     const pkg = { id: 12, name: '1,000 积分', price: '10.00', currency: 'CNY', points: '1000' }
     apiClient.get.mockImplementation((path: string, options?: { params?: { package_id?: number } }) => {

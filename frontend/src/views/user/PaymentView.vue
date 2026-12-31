@@ -1166,7 +1166,10 @@ onMounted(async () => {
       if (route.query.group) {
         const groupId = Number(route.query.group)
         const groupPlans = checkout.value.plans.filter(p => p.group_id === groupId)
-        if (groupPlans.length === 1) {
+        const requested = groupPlans.find(plan => plan.id === Number(route.query.plan_id))
+        if (requested) {
+          selectedPlan.value = requested
+        } else if (groupPlans.length === 1) {
           selectedPlan.value = groupPlans[0]
         } else if (groupPlans.length > 1) {
           renewGroupId.value = groupId

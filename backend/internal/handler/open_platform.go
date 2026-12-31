@@ -44,6 +44,7 @@ func (h *PaymentHandler) RegisterOpenPlatform(v1 *gin.RouterGroup, jwt, admin, a
 	hub := openPlatformHandler{platform: h.paymentService.OpenPlatform(), payment: h.paymentService, catalog: h.catalog, routeKeys: h.routeKeys}
 	external := v1.Group("/open-platform", externalLimit)
 	hub.registerApplication(external, hub.authenticate, true)
+	v1.GET("/open-platform/oauth2/account", externalLimit, h.delegatedAccount)
 	delegated := v1.Group("/open-platform/oauth2/applications", externalLimit)
 	delegated.GET("", hub.delegatedApplications)
 	delegated.POST("", hub.delegatedApplications)
@@ -247,7 +248,24 @@ func (h openPlatformHandler) applications(admin bool) gin.HandlerFunc {
 			owner = subject.UserID
 		}
 		if c.Request.Method == http.MethodGet {
-			apps, err := h.platform.ListApplications(ctx, owner, openPlatformCursor(c, "before"))
+			var appID int64
+			if admin {
+				for _, field := range []string{"owner_id", "app_id"} {
+					if raw, ok := c.GetQuery(field); ok {
+						id, err := strconv.ParseInt(raw, 10, 64)
+						if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw || len(c.QueryArray(field)) != 1 {
+							response.BadRequest(c, "账号或应用编号无效")
+							return
+						}
+						if field == "owner_id" {
+							owner = id
+						} else {
+							appID = id
+						}
+					}
+				}
+			}
+			apps, err := h.platform.FilterApplications(ctx, owner, openPlatformCursor(c, "before"), appID)
 			openPlatformResult(c, apps, err)
 			return
 		}

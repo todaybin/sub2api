@@ -71,6 +71,8 @@ func UserFromServiceAdmin(u *service.User) *AdminUser {
 		return nil
 	}
 	return &AdminUser{
+		UnifiedAccount: u.UnifiedAccount, UnifiedStatus: u.UnifiedStatus,
+		ApplicationCount: u.ApplicationCount, PlatformLinked: service.IsPortalPersonalAccount(u.ExternalID),
 		User:                 *base,
 		Notes:                u.Notes,
 		ExternalID:           u.ExternalID,

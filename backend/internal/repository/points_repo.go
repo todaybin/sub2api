@@ -211,7 +211,11 @@ func (r *userRepository) reservePoints(ctx context.Context, id string, userID, k
 		}
 		return rate, tx.Commit()
 	}
-	_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes')`, id, userID, keyID, groupID, amount, rate)
+	if route, ok := service.OpenPlatformRouteFromContext(ctx); ok && route.OwnerBilling && route.OwnerID == userID && route.ExternalRequestID != "" {
+		_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at,external_request_id) VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes',$7)`, id, userID, keyID, groupID, amount, rate, route.ExternalRequestID)
+	} else {
+		_, err = exec.ExecContext(ctx, `INSERT INTO points_reservations(id,user_id,api_key_id,group_id,amount,points_per_usd,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '15 minutes')`, id, userID, keyID, groupID, amount, rate)
+	}
 	if err != nil {
 		return 0, err
 	}

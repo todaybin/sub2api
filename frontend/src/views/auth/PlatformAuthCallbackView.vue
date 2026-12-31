@@ -26,7 +26,7 @@ onMounted(async () => {
   if (central && query.getAll('code').length===1 && query.getAll('state').length===1) {
     confirmLink.value = true
     busy.value = false
-    message.value = '同意使用全网账号关联个人 AI 服务。已有账号保留原有资产，首次使用将激活已准备的个人账号。'
+    message.value = '确认使用当前统一账号关联个人 AI 服务。已有账号将保留原编号和余额，新用户将开通个人账号。'
     return
   }
   await complete()
@@ -74,7 +74,9 @@ async function complete() {
     const failure = error as { reason?: string }
     message.value = failure.reason === 'UCENTER_ACCOUNT_PENDING'
       ? '模型账号正在同步，请稍后重新发起授权。'
-      : '平台登录已失效或账号不可用，请重新登录。'
+      : failure.reason === 'UCENTER_IDENTITY_CONFLICT'
+        ? '统一账号与历史账号不一致，请核对登录账号或联系管理员。'
+        : '平台登录已失效或账号不可用，请重新登录。'
   } finally {
     busy.value = false
   }

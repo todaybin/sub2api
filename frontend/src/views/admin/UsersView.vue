@@ -6,6 +6,12 @@
         <div class="flex flex-wrap items-center gap-3">
           <!-- Left: Search + Active Filters -->
           <div class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
+            <select v-model="lookup" aria-label="查找方式" class="input w-auto" @change="searchQuery=''; handleSearch()">
+              <option value="search">{{ t('admin.users.searchUsers') }}</option>
+              <option value="user_id">Sub2API 用户编号</option>
+              <option value="account_no">统一账号</option>
+              <option value="app_id">应用编号</option>
+            </select>
             <!-- Search Box -->
             <div class="relative w-full md:w-64">
               <Icon
@@ -16,7 +22,7 @@
               <input
                 v-model="searchQuery"
                 type="text"
-                :placeholder="t('admin.users.searchUsers')"
+                :placeholder="lookup === 'search' ? t('admin.users.searchUsers') : lookup === 'account_no' ? '十位统一账号' : '请输入完整编号'"
                 class="input pl-10"
                 @input="handleSearch"
               />
@@ -290,7 +296,7 @@
           @sort="handleSort"
           @update:selected-keys="handleSelectedKeysUpdate"
         >
-          <template #cell-email="{ value }">
+          <template #cell-email="{ value, row }">
             <div class="flex items-center gap-2">
               <div
                 class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-900/30"
@@ -299,7 +305,17 @@
                   {{ value.charAt(0).toUpperCase() }}
                 </span>
               </div>
-              <span class="min-w-0 [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <div class="min-w-0">
+                <span class="[overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <div class="mt-1 flex flex-wrap gap-2 text-xs text-gray-500">
+                  <span>#{{ row.id }}</span>
+                  <span v-if="row.platform_linked">Platform 已关联</span>
+                  <span v-if="row.account_no">统一账号 {{ row.account_no }}</span>
+                  <span v-else-if="row.ucenter_status === 'blocked'">统一账号已停用</span>
+                  <span v-else-if="row.platform_linked || row.ucenter_status">待关联统一账号</span>
+                  <a v-if="row.application_count != null" class="text-primary-600 underline" :href="'/admin/open-platform?owner_id='+row.id">应用 {{ row.application_count }}</a>
+                </div>
+              </div>
             </div>
           </template>
 
@@ -1040,7 +1056,9 @@ const columns = computed<Column[]>(() =>
 
 const users = ref<AdminUser[]>([])
 const loading = ref(false)
-const searchQuery = ref('')
+const targetUser = new URLSearchParams(window.location.search).get('user_id') || ''
+const lookup = ref<'user_id' | 'account_no' | 'app_id' | 'search'>(/^[1-9][0-9]*$/.test(targetUser) ? 'user_id' : 'search')
+const searchQuery = ref(lookup.value === 'user_id' ? targetUser : '')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
 const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
   const fallback = { sort_by: 'created_at', sort_order: 'desc' as 'asc' | 'desc' }
@@ -1574,7 +1592,7 @@ const loadUsers = async () => {
       {
         role: filters.role as any,
         status: filters.status as any,
-        search: searchQuery.value || undefined,
+        [lookup.value]: searchQuery.value.trim() || undefined,
         group_name: filters.group || undefined,
         api_key_group_id: filters.apiKeyGroup ?? undefined,
         attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,

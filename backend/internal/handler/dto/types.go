@@ -43,6 +43,10 @@ type User struct {
 // AdminUser 是管理员接口使用的 user DTO（包含敏感/内部字段）。
 // 注意：普通用户接口不得返回 notes 等管理员备注信息。
 type AdminUser struct {
+	UnifiedAccount   string `json:"account_no,omitempty"`
+	UnifiedStatus    string `json:"ucenter_status,omitempty"`
+	ApplicationCount int64  `json:"application_count"`
+	PlatformLinked   bool   `json:"platform_linked"`
 	User
 	ExternalID string `json:"external_id,omitempty"`
 
