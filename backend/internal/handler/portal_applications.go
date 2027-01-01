@@ -10,6 +10,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"net/http"
+	"os"
 )
 
 func (h openPlatformHandler) portalApplications(c *gin.Context) {
@@ -26,7 +27,7 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		Before     int64  `json:"before"`
 		Version    int64  `json:"version"`
 		ExternalID string `json:"external_id"`
-		Action     string `json:"action" binding:"required,oneof=list create details edit activate issue bind revoke reveal models runtime"`
+		Action     string `json:"action" binding:"required,oneof=list create details edit activate issue bind revoke reveal models runtime allocate"`
 		RequestID  string `json:"request_id" binding:"omitempty,uuid"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
@@ -35,7 +36,7 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if in.Action == "runtime" {
+	if in.Action == "runtime" || in.Action == "allocate" {
 		owner, e := h.platform.PlatformOwner(ctx, in.ExternalID)
 		if e != nil {
 			response.ErrorFrom(c, e)
@@ -65,6 +66,12 @@ func (h openPlatformHandler) portalApplications(c *gin.Context) {
 		}
 		result := gin.H{"ok": true}
 		switch in.Action {
+		case "allocate":
+			if id := os.Getenv("UCENTER_WORKMESH_APP_ID"); id == "" || c.GetString(middleware.IntegrationAppIDContextKey) != id {
+				c.AbortWithStatus(403)
+				return
+			}
+			result["secret"], err = h.platform.OwnerAllocationKey(ctx, app.OwnerID, app.ID, in.Version, in.Store)
 		case "runtime":
 			result["secret"], err = h.platform.StoreRuntimeKey(ctx, app.OwnerID, app.ID, in.Version, in.Store)
 		case "activate":

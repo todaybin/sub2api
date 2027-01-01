@@ -62,7 +62,7 @@
             <span v-if="(admin || finance) && wallet" class="text-sm">{{ t('openPlatform.available') }} {{ wallet.available }} · {{ t('openPlatform.reserved') }} {{ wallet.reserved }}</span>
           </div>
           <p v-if="selected.review_reason">{{ selected.review_reason }}</p>
-          <div v-if="admin || finance" class="flex gap-2">
+          <div v-if="(admin || finance) && selected.has_application_wallet !== false" class="flex gap-2">
             <button type="button" :class="['btn', !showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="showPayment = false">{{ t('openPlatform.details') }}</button>
             <button type="button" :class="['btn', showPayment ? 'btn-primary' : 'btn-secondary']" :disabled="busy" @click="openPaymentInfo">{{ t('openPlatform.paymentInfo') }}</button>
           </div>
@@ -195,7 +195,7 @@
           </section>
           <template v-else-if="(finance || admin) && selected.status === 'active'">
             <OpenPlatformVideoRecovery v-if="admin" :key="selected.id" :path="applicationPath()" @changed="refreshWallet" />
-            <OpenPlatformApplicationDetails :key="selected.id" :path="applicationPath()" :mode="selected.mode" @changed="refreshWallet" />
+            <OpenPlatformApplicationDetails :key="selected.id" :path="applicationPath()" :mode="selected.mode" :owner-only="selected.has_application_wallet === false" @changed="refreshWallet" />
           </template>
         </div>
       </template>
@@ -295,6 +295,7 @@ import OpenPlatformApplicationDetails from '@/components/payment/OpenPlatformApp
 import OpenPlatformVideoRecovery from '@/components/payment/OpenPlatformVideoRecovery.vue'
 
 interface Application {
+  has_application_wallet?: boolean
   smart_routing?: boolean
   created_at?: string
   permissions: string[]
@@ -669,6 +670,10 @@ function showApplication(row: Application) {
       if (!row.smart_routing) inferenceGroups.value = (await apiClient.get<typeof inferenceGroups.value>(path + '/inference-groups')).data
       return
     }
+    if (row.has_application_wallet === false) {
+      if (admin.value) keys.value = (await apiClient.get<ApplicationKey[]>(path + '/keys')).data
+      return
+    }
     if (finance.value) {
       wallet.value = (await apiClient.get<typeof wallet.value>(path + '/wallet')).data
       return
@@ -699,6 +704,7 @@ function saveInferenceKey() {
 }
 
 function refreshWallet() {
+  if (selected.value?.has_application_wallet === false) return
   return perform(async () => {
     wallet.value = (await apiClient.get<{ available: string; reserved: string }>(applicationPath() + '/wallet')).data
   })
@@ -723,6 +729,7 @@ async function fetchRechargeMethods() {
 }
 
 function openPaymentInfo() {
+  if (selected.value?.has_application_wallet === false) return
   return perform(async () => {
     showPayment.value = true
     copied.value = false

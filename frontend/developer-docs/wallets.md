@@ -1,6 +1,15 @@
 # 钱包与用量
 
-智能分组应用通过同一把 Key 支持账号结算和会员子钱包。详见[模型调用](./inference.md)。钱包、充值和账单从[应用财务](https://ai.zoomtk.com/open-platform/finance)进入。应用钱包余额与所有者个人账户余额分别记录。
+智能分组应用通过同一把 Key 支持账号结算和会员子钱包。详见[模型调用](./inference.md)。钱包、充值和账单从[应用财务](https://ai.zoomtk.com/open-platform/finance)进入。新智能应用不创建总钱包。应用所有者按个人积分、余额或订阅结算。历史钱包、订单和流水保留，余额不自动迁移。
+
+## 个人积分划拨
+
+店主先启用应用，再单独确认积分划拨。应用须开放 `points:transfer`。本店后台只使用独立签发的 `owner:allocate` Key，通过 HTTPS Bearer 调用以下相对 `/api/v1/open-platform` 的接口。普通应用 Key、运行 Key 和管理令牌均不能执行此操作。
+
+- 下单前调用 `GET /owner-allocations/check?points=100` 查询 `sufficient`，仅作预检，不冻结积分。
+- `POST /owner-allocations` 提交 `{"action":"allocate","merchant_id":123,"merchant_transfer_no":"order-101","points":"100"}`。从所有者未预留的个人积分转入同应用外部会员子钱包。
+- `GET /owner-allocations?merchant_transfer_no=order-101` 按业务号查询。网络超时时使用原单号及原参数重试。同应用同号更改会员或金额会冲突。
+- 退款前使用同一参数将 `action` 改为 `cancel`。只有 `status=cancelled` 可退款，后续重试无法划拨。`allocated` 表示已经到账，禁止退款。
 
 ## 历史应用的计费模式
 

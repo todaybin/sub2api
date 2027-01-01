@@ -118,11 +118,11 @@ interface Ledger { id: number; kind: string; amount: string; balance_after: stri
 interface Usage { usage_id: number; external_user_id?: string; model: string; request_id: string; points: string; metadata: Record<string, unknown> }
 interface Order { order_id: number; merchant_order_no: string; status: string }
 interface Delivery { event_id: number; status: string; attempts: number }
-const props = defineProps<{ path: string; mode: 'shared' | 'merchant' }>()
+const props = defineProps<{ path: string; mode: 'shared' | 'merchant'; ownerOnly?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
-const tabs = computed(() => props.mode === 'merchant' ? ['merchants', 'usage', 'ledger', 'orders', 'webhook'] : ['usage', 'ledger', 'orders', 'webhook'])
-const tab = ref(props.mode === 'merchant' ? 'merchants' : 'usage')
+const tabs = computed(() => props.ownerOnly ? ['usage', 'webhook'] : props.mode === 'merchant' ? ['merchants', 'usage', 'ledger', 'orders', 'webhook'] : ['usage', 'ledger', 'orders', 'webhook'])
+const tab = ref(!props.ownerOnly && props.mode === 'merchant' ? 'merchants' : 'usage')
 const busy = ref(false)
 const error = ref('')
 const merchants = ref<Merchant[]>([])

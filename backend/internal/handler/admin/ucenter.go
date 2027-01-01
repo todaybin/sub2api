@@ -43,18 +43,24 @@ func (h *ProvisioningHandler) CreatePersonalUser(ctx context.Context, external s
 
 func LinkedAccount(platform *service.OpenPlatform) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !workMeshUCenterIntegration(c, platform) {
+		if !WorkMeshUCenterIntegration(c, platform) {
 			response.Forbidden(c, "仅允许登记的 WorkMesh 集成")
 			return
 		}
 		var in struct {
 			External string `json:"external_id"`
+			UID      string `json:"global_uid"`
+			Number   string `json:"account_no"`
 		}
 		if c.ShouldBindJSON(&in) != nil || !service.IsPortalPersonalAccount(in.External) {
 			response.BadRequest(c, "账号标识无效")
 			return
 		}
-		id, email, e := platform.LinkedPersonalAccount(c.Request.Context(), in.External)
+		id, email, e := platform.LinkedStationAccount(c.Request.Context(), in.External, in.UID, in.Number)
+		if errors.Is(e, service.ErrIdentityConflict) {
+			response.ErrorWithDetails(c, 409, "账号归属不一致", "UCENTER_IDENTITY_CONFLICT", nil)
+			return
+		}
 		if e != nil {
 			response.InternalError(c, "账号关联暂不可用")
 			return
@@ -66,7 +72,7 @@ func LinkedAccount(platform *service.OpenPlatform) gin.HandlerFunc {
 // PreprovisionUCenterAccount 为来源站已确认的全局身份预开模型账号。
 func (h *ProvisioningHandler) PreprovisionUCenterAccount(platform *service.OpenPlatform) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if os.Getenv("SUB2API_UCENTER_PREPROVISION") != "1" || !workMeshUCenterIntegration(c, platform) {
+		if os.Getenv("SUB2API_UCENTER_PREPROVISION") != "1" || !WorkMeshUCenterIntegration(c, platform) {
 			response.Forbidden(c, "仅允许登记的 WorkMesh 集成")
 			return
 		}
@@ -105,7 +111,7 @@ func validPreprovisionIdentity(uid, account, number, external string, remote int
 		service.IsPortalPersonalAccount(external) && len(external) <= 128 && remote >= 0
 }
 
-func workMeshUCenterIntegration(c *gin.Context, platform *service.OpenPlatform) bool {
+func WorkMeshUCenterIntegration(c *gin.Context, platform *service.OpenPlatform) bool {
 	client := os.Getenv("UCENTER_WORKMESH_APP_ID")
 	return os.Getenv("SUB2API_UCENTER_ENABLED") == "1" && platform != nil && client != "" &&
 		isIntegrationRequest(c) && c.GetString(middleware.IntegrationAppIDContextKey) == client

@@ -91,7 +91,12 @@ func startUCenterFlow(c *gin.Context, cache *redis.Client, identity service.UCen
 		return "", errUC
 	}
 	state, cookie := platformRandom(), platformRandom()
-	f := ucFlow{Identity: identity, Verifier: platformRandom(), Nonce: platformRandom(), Direct: direct, OPC: direct && c.Query("source") == "opc"}
+	// 标识只决定关联后的固定返回页面。授权状态仍绑定浏览器 Cookie，并由服务端一次性核销。
+	platformLink := direct && c.Query("source") == "platform"
+	if platformLink {
+		state = "pl_link_" + state[8:]
+	}
+	f := ucFlow{Identity: identity, Verifier: platformRandom(), Nonce: platformRandom(), Direct: direct, OPC: platformLink || (direct && c.Query("source") == "opc")}
 	target, e := buildOIDCAuthorizeURL(ucConfig(), state, f.Nonce, platformDigest(f.Verifier), ucCallback)
 	if e != nil {
 		return "", e
@@ -212,6 +217,9 @@ func ucRequest(ctx context.Context, method, path, access, proof, op string, form
 		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&failure) == nil && failure.Details.ErrCode == "CLAIM_NOT_FOUND" {
 			return errMissingClaim
 		}
+	}
+	if res.StatusCode == 409 && path == "/ucenter/api/v1/members/station-link/resolve" {
+		return service.ErrIdentityConflict
 	}
 	if res.StatusCode != 200 {
 		return errUC

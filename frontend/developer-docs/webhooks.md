@@ -6,7 +6,9 @@
 
 每个事件包括 `event_id`、`event_type`、`app_id`、`created_at`、`data`。类型包括 `usage.settled`、`recharge.credited`、`recharge.allocated`、`recharge.refunded`。`recharge.credited` 可能带有 `allocation_pending: true`，表示已入总钱包但尚未划拨。待处理订单补划成功后发送 `recharge.allocated`。正常自动划拨随入账一起完成。
 
-新生成的 `usage.settled` 事件在 `data.wallet_type` 中标记扣款钱包。`merchant` 类型同时返回 `data.merchant_id` 和原始 `data.external_user_id`，用于识别直推子商户或第三方专用账号。`application` 类型对应总钱包；历史事件可能没有这些新增字段。
+新生成的 `usage.settled` 事件在 `data.wallet_type` 中标记扣款钱包。`merchant` 类型同时返回 `data.merchant_id` 和原始 `data.external_user_id`，用于识别直推子商户或第三方专用账号。`application` 类型对应总钱包；`owner` 对应智能分组个人结算，`points` 为实际扣除的个人积分，使用余额或订阅时为零。历史事件可能没有这些字段。
+
+调用方为每轮请求生成唯一 `X-External-Request-Id`，通过 `data.metadata.external_request_id` 关联，按应用和 `usage_id` 去重。推送遗漏时用 `GET /usage?wallet_type=owner&external_user_id=业务标识` 补查，也可通过 `/usage/summary` 汇总或 `/events` 按游标补拉。每次提问包含多轮调用时，待各轮结算后再按本地价格合并计费。
 
 ## 验证签名
 

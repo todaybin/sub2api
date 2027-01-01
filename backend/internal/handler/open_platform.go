@@ -115,6 +115,29 @@ type openPlatformAction func(*gin.Context, service.OpenPlatformApplication)
 type openPlatformAccess func(string, openPlatformAction) gin.HandlerFunc
 
 func (h openPlatformHandler) registerApplication(group *gin.RouterGroup, access openPlatformAccess, authenticatedWithApplicationKey bool) {
+	if authenticatedWithApplicationKey {
+		group.GET("/owner-allocations/check", access("owner:allocate", func(c *gin.Context, a service.OpenPlatformApplication) {
+			ok, e := h.platform.OwnerCanAllocate(c.Request.Context(), a.ID, c.Query("points"))
+			openPlatformResult(c, gin.H{"sufficient": ok}, e)
+		}))
+		group.GET("/owner-allocations", access("owner:allocate", func(c *gin.Context, a service.OpenPlatformApplication) {
+			v, e := h.platform.OwnerAllocate(c.Request.Context(), a.ID, c.Query("merchant_transfer_no"), "query", "", 0)
+			openPlatformResult(c, v, e)
+		}))
+		group.POST("/owner-allocations", access("owner:allocate", func(c *gin.Context, a service.OpenPlatformApplication) {
+			var input struct {
+				Number   string `json:"merchant_transfer_no"`
+				Merchant int64  `json:"merchant_id"`
+				Points   string `json:"points"`
+				Op       string `json:"action"`
+			}
+			if !openPlatformBody(c, &input) {
+				return
+			}
+			v, e := h.platform.OwnerAllocate(c.Request.Context(), a.ID, input.Number, input.Op, input.Points, input.Merchant)
+			openPlatformResult(c, v, e)
+		}))
+	}
 	group.GET("/app", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) { response.Success(c, a) }))
 	group.GET("/inference-group", access("app:read", func(c *gin.Context, a service.OpenPlatformApplication) {
 		group, err := h.platform.BoundInferenceGroup(c.Request.Context(), a)
@@ -594,13 +617,15 @@ func (h openPlatformHandler) usage(c *gin.Context, a service.OpenPlatformApplica
 	if !ok {
 		return
 	}
-	if (walletType != "" && walletType != "application" && walletType != "merchant") ||
+	if (walletType != "" && walletType != "owner" && walletType != "application" && walletType != "merchant") ||
 		(walletType == "merchant") != (merchantID > 0) {
-		response.BadRequest(c, "wallet_type 必须为 application 或 merchant，子商户查询须指定 merchant_id")
+		response.BadRequest(c, "wallet_type 必须为 owner、application 或 merchant，子商户查询须指定 merchant_id")
 		return
 	}
 	var walletID int64
-	if walletType != "" {
+	if walletType == "owner" {
+		walletID = -1
+	} else if walletType != "" {
 		wallet, err := h.platform.Wallet(ctx, a.ID, merchantID)
 		if err != nil {
 			openPlatformResult(c, nil, err)

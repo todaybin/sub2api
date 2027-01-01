@@ -220,12 +220,21 @@ func (s *OpenPlatform) ActivateIdentity(ctx context.Context, i UCenterIdentity, 
 }
 
 func (s *OpenPlatform) LinkedPersonalAccount(ctx context.Context, external string) (int64, string, error) {
+	return s.LinkedStationAccount(ctx, external, "", "")
+}
+
+// LinkedStationAccount 在同一查询中核对原账号和中心身份，旧接口仅按外部编号查询。
+func (s *OpenPlatform) LinkedStationAccount(ctx context.Context, external, uid, number string) (int64, string, error) {
+	var global, accountNo string
 	var id int64
 	var email string
-	err := openPlatformOne(ctx, s.db, `SELECT u.id,u.email FROM users u JOIN ucenter_user_links l ON u.id=l.user_id AND u.external_id=l.external_id
- WHERE l.external_id=$1 AND l.status='active' AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL`, []any{external}, &id, &email)
+	err := openPlatformOne(ctx, s.db, `SELECT u.id,u.email,l.global_uid::text,COALESCE(l.account_no,'') FROM users u JOIN ucenter_user_links l ON u.id=l.user_id AND u.external_id=l.external_id
+ WHERE l.external_id=$1 AND l.status='active' AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL`, []any{external}, &id, &email, &global, &accountNo)
 	if err == errOpenPlatformNotFound {
 		return 0, "", nil
+	}
+	if err == nil && (uid != "" || number != "") && (uid == "" || number == "" || uid != global || number != accountNo) {
+		return 0, "", ErrIdentityConflict
 	}
 	return id, email, err
 }

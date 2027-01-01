@@ -30,3 +30,7 @@ WorkMeshCore 在公共站点确认会员的 UCenter 身份后，以现有签名�
 本人单独确认后，店铺后端使用账号只读 Bearer 请求 `GET /api/v1/open-platform/oauth2/account`。应用管理令牌、运行 Key 和账号令牌不能互换。`app_id` 传入当前绑定应用，`before` 与 `transfer_before` 分别翻页，每次最多取 21 条，前 20 条用于展示，第 21 条仅表示还有下一页。
 
 `account.available` 为本人扣除预留后的可用积分，`account.spent` 和 `usage` 取实际积分扣账，不含余额、订阅或应用钱包。仅本人应用返回可核对的请求编号与 `transfers` 划拨记录。商城按本店应用与请求编号或子账号编号关联本店会员。`plans` 是个人订阅，`packages` 仅用于应用钱包。跳转官方 `/purchase` 或 `/open-platform/finance` 后由本人确认，不在链接中传递凭据。
+
+## 分站应用管理授权
+
+用户在 Platform 确认应用管理后，服务端签名查询 `POST /api/v1/integrations/admin/users/ucenter-access`。指定 global_uid 和 account_no 时必须同时匹配。无关联时通过 `POST /api/v1/integrations/admin/users/station-link` 提交一次性 ticket、request_id、external_id、global_uid、account_no 和已核实的原 remote_user_id（新用户为 0）。模型服务以自己的签名核对当前分站会员与目标站关联，复用原用户或预留新用户，取得有效回执后激活，仅返回 id。冲突返回 409，服务不可用返回 503。此路径不创建浏览器会话或个人 Key，独立登录仍保留原验证流程。

@@ -17,6 +17,11 @@ const central = location.pathname === '/auth/ucenter/callback'
 const query = new URLSearchParams(location.search)
 const consent = ref<{store:string;client:string;csrf:string}|null>(null)
 const confirmLink = ref(false)
+const platformLink = central && query.getAll('state').length === 1 && /^pl_link_[A-Za-z0-9_-]{35}$/.test(query.get('state') ?? '')
+function returnToPlatform(result: 'complete' | 'cancel' | 'retry') {
+  // 只回到固定授权页，原始请求留在发起授权的浏览器标签页。
+  location.replace('https://platform.zoomtk.com/openapi/v2/authorize?login=1#link=' + result)
+}
 onMounted(async () => {
   history.replaceState(history.state, '', location.pathname)
   if (query.has('error')) {
@@ -32,6 +37,7 @@ onMounted(async () => {
   await complete()
 })
 async function cancel() {
+  if (platformLink) return returnToPlatform('cancel')
   busy.value = true
   confirmLink.value = false
   message.value = '已取消授权。'
@@ -82,6 +88,7 @@ async function complete() {
   }
 }
 async function finish() {
+  if (platformLink) return returnToPlatform('complete')
   if (central) {
     const { data } = await apiClient.get<{pending:boolean;store:string;client:string;csrf:string}>('/open-platform/oauth/consent')
     if (data.pending) {
@@ -120,10 +127,11 @@ async function verify() {
 </script>
 <template>
   <main class="mx-auto max-w-md space-y-5 px-6 py-20 text-center">
-    <h1 class="text-2xl font-semibold">ZoomTK 平台登录</h1>
+    <h1 class="text-2xl font-semibold">统一账号登录</h1>
     <p role="status">{{ message }}</p>
     <button v-if="confirmLink" :disabled="busy" class="btn btn-primary" @click="complete">同意并继续</button>
     <button v-if="confirmLink" :disabled="busy" class="btn" @click="cancel">取消</button>
+    <button v-if="platformLink && !confirmLink && !busy" class="btn" @click="returnToPlatform('retry')">返回授权页</button>
     <section v-if="consent" class="space-y-4">
       <h2>{{ consent.client }} · {{ consent.store }}</h2>
       <p>当前 AI 账号 #{{ auth.user?.id }}</p>

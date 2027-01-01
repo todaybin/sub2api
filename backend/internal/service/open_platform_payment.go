@@ -255,6 +255,10 @@ func (s *PaymentService) CreateOpenPlatformRecharge(ctx context.Context, app Ope
 	if err != errOpenPlatformNotFound {
 		return order, err
 	}
+	// 智能应用没有总钱包时不能新建依赖总钱包入账的支付单。旧单仍可查询和重放。
+	if app.Smart && !app.HasWallet {
+		return order, errOpenPlatformInvalid
+	}
 	if input.AutoAllocate {
 		account, e := platform.Account(ctx, app.ID, input.MerchantID)
 		if e != nil {

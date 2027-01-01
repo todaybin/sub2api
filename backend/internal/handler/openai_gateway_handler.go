@@ -271,7 +271,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	}
 	base = service.CopyPointsPayment(parent, base)
 	if parent != nil {
-		if scope, ok := service.OpenPlatformBillingFromContext(parent); ok {
+		if scope, ok := service.OpenPlatformRouteFromContext(parent); ok {
 			base = service.WithOpenPlatformBilling(base, scope)
 		}
 	}

@@ -44,7 +44,8 @@ func (s *OpenPlatform) AccountPoints(ctx context.Context, owner, app, before, tr
 		return
 	}
 	r.Transfers, err = openPlatformList(ctx, s.db, `SELECT t.id,t.amount::text,t.created_at,t.direction,t.merchant_id
- FROM open_platform_transfers t JOIN open_platform_applications a ON a.id=t.app_id AND a.owner_id=$1
+ FROM (SELECT id,app_id,merchant_id,amount,direction,created_at,result FROM open_platform_transfers
+ UNION ALL SELECT id,app_id,merchant_id,amount,'allocate',created_at,'{}'::jsonb FROM open_platform_owner_allocations WHERE status='allocated') t JOIN open_platform_applications a ON a.id=t.app_id AND a.owner_id=$1
  WHERE t.app_id=$2 AND t.result IS NOT NULL AND ($3::bigint=0 OR t.id<$3)
  ORDER BY t.id DESC LIMIT 21`, []any{owner, app, transferBefore}, func(rows *sql.Rows, p *AccountPointsEntry) error {
 		return rows.Scan(&p.ID, &p.Points, &p.CreatedAt, &p.Direction, &p.MerchantID)

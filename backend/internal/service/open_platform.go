@@ -46,6 +46,7 @@ var (
 )
 
 type OpenPlatformApplication struct {
+	HasWallet        bool                   `json:"has_application_wallet"`
 	Smart            bool                   `json:"smart_routing"`
 	Permissions      ApplicationPermissions `json:"permissions"`
 	Version          int64                  `json:"version"`
@@ -156,10 +157,10 @@ func (s *OpenPlatform) transact(ctx context.Context, action func(*dbent.Client) 
 	return tx.Commit()
 }
 
-const openPlatformApplicationFields = "smart_routing,id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id,permissions,version,COALESCE((SELECT masked_key FROM open_platform_keys k WHERE k.app_id=open_platform_applications.id AND k.merchant_id IS NULL AND k.revoked_at IS NULL ORDER BY k.id LIMIT 1),'')"
+const openPlatformApplicationFields = "EXISTS(SELECT 1 FROM open_platform_wallets w WHERE w.app_id=open_platform_applications.id AND w.merchant_id IS NULL),smart_routing,id,owner_id,name,purpose,mode,inference_key_id,status,review_reason,created_at,(SELECT k.group_id FROM api_keys k WHERE k.id=inference_key_id) AS inference_group_id,permissions,version,COALESCE((SELECT masked_key FROM open_platform_keys k WHERE k.app_id=open_platform_applications.id AND k.merchant_id IS NULL AND k.revoked_at IS NULL ORDER BY k.id LIMIT 1),'')"
 
 func openPlatformApplicationScan(a *OpenPlatformApplication) []any {
-	return []any{&a.Smart, &a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID, &a.Permissions, &a.Version, &a.MaskedKey}
+	return []any{&a.HasWallet, &a.Smart, &a.ID, &a.OwnerID, &a.Name, &a.Purpose, &a.Mode, &a.InferenceKeyID, &a.Status, &a.ReviewReason, &a.CreatedAt, &a.InferenceGroupID, &a.Permissions, &a.Version, &a.MaskedKey}
 }
 
 func (s *OpenPlatform) ListApplications(ctx context.Context, ownerID, before int64) ([]OpenPlatformApplication, error) {
@@ -212,7 +213,7 @@ func (s *OpenPlatform) SetApplicationStatus(ctx context.Context, appID int64, st
 		if status == "active" && previous == "pending" {
 			return initializeApplication(ctx, db, appID)
 		}
-		if status == "active" {
+		if status == "active" && !a.Smart {
 			_, err := db.ExecContext(ctx, "INSERT INTO open_platform_wallets(app_id) VALUES($1) ON CONFLICT DO NOTHING", appID)
 			return err
 		}
@@ -280,7 +281,11 @@ func (s *OpenPlatform) authenticateKey(ctx context.Context, secret, scope string
 	if err != nil {
 		return key, err
 	}
-	if !slices.Contains(strings.Split(scopes, ","), scope) || !slices.Contains(strings.Split(permissions, ","), scope) {
+	required := scope
+	if scope == "owner:allocate" {
+		required = "points:transfer"
+	}
+	if !slices.Contains(strings.Split(scopes, ","), scope) || !slices.Contains(strings.Split(permissions, ","), required) {
 		return key, infraerrors.Forbidden("OPEN_PLATFORM_SCOPE_REQUIRED", "密钥未获得接口权限")
 	}
 	return key, nil

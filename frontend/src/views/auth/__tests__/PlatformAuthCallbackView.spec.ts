@@ -53,3 +53,22 @@ it('用户可取消开通，保留旧账号', async () => {
   expect(wrapper.text()).toContain('已取消')
   wrapper.unmount()
 })
+
+it.each(['complete', 'cancel'])('统一账号关联 %s 仅返回固定授权页', async (result) => {
+  const navigate = vi.fn()
+  vi.stubGlobal('location', {pathname:'/auth/ucenter/callback', search:'?state=pl_link_' + 'a'.repeat(35) + '&code=fixture', replace:navigate})
+  try {
+    apiClient.post.mockResolvedValueOnce({data:{access_token:'fixture'}})
+    const wrapper = page()
+    await flushPromises()
+    expect(navigate).not.toHaveBeenCalled()
+    await wrapper.findAll('button')[result === 'complete' ? 0 : 1].trigger('click')
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith('https://platform.zoomtk.com/openapi/v2/authorize?login=1#link=' + result)
+    expect(apiClient.get).not.toHaveBeenCalled()
+    expect(accept).toHaveBeenCalledTimes(result === 'complete' ? 1 : 0)
+    wrapper.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

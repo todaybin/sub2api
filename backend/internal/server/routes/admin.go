@@ -326,6 +326,7 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		users.GET("", h.Admin.User.List)
 		users.POST("/provision", h.Admin.Provisioning.Create)
+		users.POST("/station-link", h.StationLink)
 		users.POST("/ucenter-access", adminhandler.LinkedAccount(h.Payment.Platform()))
 		users.POST("/ucenter-preprovision", h.Admin.Provisioning.PreprovisionUCenterAccount(h.Payment.Platform()))
 		users.GET("/:id", h.Admin.User.GetByID)

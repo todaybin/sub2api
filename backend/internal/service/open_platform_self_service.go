@@ -140,7 +140,7 @@ func (s *OpenPlatform) createActive(ctx context.Context, in OpenPlatformApplicat
 	return s.Application(ctx, a.ID, in.OwnerID)
 }
 func initializeApplication(ctx context.Context, db *dbent.Client, id int64) error {
-	if _, err := db.ExecContext(ctx, "INSERT INTO open_platform_wallets(app_id) VALUES($1) ON CONFLICT DO NOTHING", id); err != nil {
+	if _, err := db.ExecContext(ctx, "INSERT INTO open_platform_wallets(app_id) SELECT id FROM open_platform_applications WHERE id=$1 AND NOT smart_routing ON CONFLICT DO NOTHING", id); err != nil {
 		return err
 	}
 	if _, err := issueApplicationKey(ctx, db, id, "默认密钥", nil); err != nil {

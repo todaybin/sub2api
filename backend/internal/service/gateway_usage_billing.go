@@ -465,6 +465,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, ErrBillingServiceUnavailable
 	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if route, ok := OpenPlatformRouteFromContext(ctx); ok && route.OwnerBilling && cmd != nil {
+		cmd.OwnerRoute = &route
+	}
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}

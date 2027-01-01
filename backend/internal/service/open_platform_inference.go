@@ -360,14 +360,18 @@ func (s *OpenPlatform) Usage(ctx context.Context, appID, id, before int64, exter
 	if len(wallets) > 0 {
 		wallet = wallets[0]
 	}
-	return openPlatformList(ctx, s.db, `SELECT x.id,external_user_id,request_id,model,input_tokens,output_tokens,points::text,x.created_at,media_type,image_count,metadata,w.merchant_id
-		FROM open_platform_usage x JOIN open_platform_wallets w ON w.app_id=x.app_id AND w.id=x.wallet_id
+	return openPlatformList(ctx, s.db, `SELECT x.id,external_user_id,request_id,model,input_tokens,output_tokens,points::text,x.created_at,media_type,image_count,metadata,w.merchant_id,x.wallet_id IS NULL
+		FROM open_platform_usage x LEFT JOIN open_platform_wallets w ON w.app_id=x.app_id AND w.id=x.wallet_id
 		WHERE x.app_id=$1 AND ($2=0 OR x.id=$2) AND ($3=0 OR x.id<$3)
 		AND ($4='' OR external_user_id=$4) AND ($5='' OR model=$5)
 		AND ($6::timestamptz IS NULL OR x.created_at >= $6) AND ($7::timestamptz IS NULL OR x.created_at < $7)
-		AND ($8=0 OR x.wallet_id=$8) ORDER BY x.id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to, wallet}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
-		err := rows.Scan(&u.ID, &u.ExternalUserID, &u.RequestID, &u.Model, &u.InputTokens, &u.OutputTokens, &u.Points, &u.CreatedAt, &u.MediaType, &u.ImageCount, &u.Metadata, &u.MerchantID)
+		AND ($8=0 OR x.wallet_id=$8 OR ($8=-1 AND x.wallet_id IS NULL)) ORDER BY x.id DESC LIMIT 100`, []any{appID, id, before, external, model, from, to, wallet}, func(rows *sql.Rows, u *OpenPlatformUsage) error {
+		var owner bool
+		err := rows.Scan(&u.ID, &u.ExternalUserID, &u.RequestID, &u.Model, &u.InputTokens, &u.OutputTokens, &u.Points, &u.CreatedAt, &u.MediaType, &u.ImageCount, &u.Metadata, &u.MerchantID, &owner)
 		u.WalletType = openPlatformWalletType(u.MerchantID)
+		if owner {
+			u.WalletType = "owner"
+		}
 		return err
 	})
 }
@@ -394,11 +398,40 @@ func (s *OpenPlatform) UsageSummary(ctx context.Context, appID int64, external, 
 	}
 	err := openPlatformOne(ctx, s.db, `SELECT count(*),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),COALESCE(sum(points),0)::text
 		FROM open_platform_usage WHERE app_id=$1 AND ($2='' OR external_user_id=$2) AND ($3='' OR model=$3)
-		AND ($4::timestamptz IS NULL OR created_at >= $4) AND ($5::timestamptz IS NULL OR created_at < $5) AND ($6=0 OR wallet_id=$6)`,
+		AND ($4::timestamptz IS NULL OR created_at >= $4) AND ($5::timestamptz IS NULL OR created_at < $5) AND ($6=0 OR wallet_id=$6 OR ($6=-1 AND wallet_id IS NULL))`,
 		[]any{appID, external, model, from, to, wallet}, &summary.Requests, &summary.InputTokens, &summary.OutputTokens, &summary.Points)
 	return summary, err
 }
 
 func IsOpenPlatformKey(secret string) bool {
 	return len(secret) == 68 && strings.HasPrefix(secret, "opk_")
+}
+
+// RecordOwnerUsage 与个人扣款同事务提交，只发布当前应用自身的脱敏用量。
+func RecordOwnerUsage(ctx context.Context, db openPlatformSQL, cmd *UsageBillingCommand, result *UsageBillingApplyResult) error {
+	r := cmd.OwnerRoute
+	if r == nil {
+		return nil
+	}
+	if !r.OwnerBilling || r.OwnerID != cmd.UserID || r.AppID <= 0 || r.WalletID != 0 {
+		return ErrUsageBillingRequestConflict
+	}
+	u := OpenPlatformUsage{WalletType: "owner", Model: cmd.Model, RequestID: cmd.RequestID, InputTokens: cmd.InputTokens, OutputTokens: cmd.OutputTokens, Points: "0.00000000", MediaType: cmd.MediaType, ImageCount: cmd.ImageCount}
+	if result != nil && result.PointsCost != nil {
+		u.Points = decimal.NewFromFloat(*result.PointsCost).StringFixed(8)
+	}
+	if r.ExternalUserID != "" {
+		u.ExternalUserID = &r.ExternalUserID
+	}
+	meta := map[string]string{}
+	if r.ExternalRequestID != "" {
+		meta["external_request_id"] = r.ExternalRequestID
+	}
+	u.Metadata, _ = json.Marshal(meta)
+	err := openPlatformOne(ctx, db, `INSERT INTO open_platform_usage(app_id,external_user_id,request_id,model,input_tokens,output_tokens,points,media_type,image_count,metadata)
+ SELECT id,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb FROM open_platform_applications WHERE id=$1 AND owner_id=$2 AND inference_key_id=$12 AND smart_routing RETURNING id,created_at`, []any{r.AppID, r.OwnerID, u.ExternalUserID, u.RequestID, u.Model, u.InputTokens, u.OutputTokens, u.Points, u.MediaType, u.ImageCount, string(u.Metadata), cmd.APIKeyID}, &u.ID, &u.CreatedAt)
+	if err != nil {
+		return err
+	}
+	return openPlatformAppendEvent(ctx, db, r.AppID, "usage.settled", u)
 }
