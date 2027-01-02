@@ -67,6 +67,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
+	if req.personal != nil {
+		if !slices.Contains(cfg.EnabledTypes, req.PaymentType) || methodCurrency != req.personal.pkg.Currency {
+			return nil, errOpenPlatformCheckoutUnsupported
+		}
+		feeRate = 0
+	}
 	if req.OpenPlatformOrder != nil {
 		if !slices.Contains(cfg.EnabledTypes, req.PaymentType) || methodCurrency != req.OpenPlatformOrder.pkg.Currency {
 			return nil, errOpenPlatformCheckoutUnsupported
@@ -101,6 +107,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if sel != nil {
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
+	if req.personal != nil && (sel == nil || (sel.ProviderKey != payment.TypeWxpay && sel.ProviderKey != payment.TypeAlipay) || strings.EqualFold(sel.PaymentMode, "redirect") || selectedCurrency != methodCurrency) {
+		return nil, errOpenPlatformCheckoutUnsupported
+	}
 	if req.OpenPlatformOrder != nil && (selectedCurrency != methodCurrency || sel == nil) {
 		return nil, errOpenPlatformCheckoutUnsupported
 	}
@@ -118,7 +127,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, err
 	}
 	if oauthResp != nil {
-		if req.OpenPlatformOrder != nil {
+		if req.personal != nil || req.OpenPlatformOrder != nil {
 			return nil, errOpenPlatformCheckoutUnsupported
 		}
 		return oauthResp, nil
@@ -133,7 +142,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
 		if req.OpenPlatformOrder == nil {
-			_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+			_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).Where(paymentorder.StatusEQ(OrderStatusPending)).
 				SetStatus(OrderStatusFailed).
 				Save(ctx)
 		}
@@ -153,6 +162,10 @@ func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrder
 	case payment.OrderTypeBalance:
 		if cfg.BalanceDisabled {
 			return nil, infraerrors.Forbidden("BALANCE_PAYMENT_DISABLED", "balance recharge has been disabled")
+		}
+	case personalOrderType:
+		if req.personal == nil || req.OpenPlatformOrder != nil {
+			return nil, errOpenPlatformInvalid
 		}
 	case openPlatformOrderType:
 		if req.OpenPlatformOrder == nil {
@@ -266,6 +279,15 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	order, err := b.Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("create order: %w", err)
+	}
+	if snap := req.personal; snap != nil {
+		var locked int64
+		if err := openPlatformOne(ctx, tx.Client(), `SELECT id FROM open_platform_recharge_packages WHERE id=$1 AND enabled AND name=$2 AND price=$3::numeric AND currency=$4 AND points=$5::numeric FOR SHARE`, []any{snap.pkg.ID, snap.pkg.Name, snap.pkg.Price, snap.pkg.Currency, snap.pkg.Points}, &locked); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Client().ExecContext(ctx, `INSERT INTO personal_points_orders(order_id,owner_id,request_no,package_id,package_name,points) VALUES($1,$2,$3,$4,$5,$6::numeric)`, order.ID, req.UserID, snap.number, locked, snap.pkg.Name, snap.pkg.Points); err != nil {
+			return nil, err
+		}
 	}
 	if snapshot := req.OpenPlatformOrder; snapshot != nil {
 		if err := s.insertOpenPlatformRecharge(ctx, tx.Client(), order, snapshot); err != nil {
@@ -413,7 +435,7 @@ func (s *PaymentService) selectCreateOrderInstance(ctx context.Context, req Crea
 	if err != nil {
 		return nil, err
 	}
-	if req.OpenPlatformOrder != nil {
+	if req.OpenPlatformOrder != nil || req.personal != nil {
 		selectCtx = payment.WithStrictAmountSelection(selectCtx)
 	}
 	sel, err := s.loadBalancer.SelectInstance(selectCtx, "", req.PaymentType, payment.Strategy(cfg.LoadBalanceStrategy), payAmount)
@@ -479,6 +501,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			WithMetadata(map[string]string{"provider": sel.ProviderKey, "instance_id": sel.InstanceID})
 	}
 	subject := s.buildPaymentSubject(plan, limitAmount, cfg, sel)
+	if req.personal != nil {
+		subject = "个人积分充值 · " + req.personal.pkg.Name
+	}
 	outTradeNo := order.OutTradeNo
 	canonicalReturnURL, err := CanonicalizeReturnURL(req.ReturnURL, req.SrcHost, req.SrcURL)
 	if err != nil {
@@ -527,6 +552,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			return nil, appErr
 		}
 		return nil, classifyCreatePaymentError(req, sel.ProviderKey, err)
+	}
+	if req.personal != nil && (pr == nil || strings.TrimSpace(pr.QRCode) == "") {
+		return nil, errOpenPlatformCheckoutUnsupported
 	}
 	sanitizeCreatePaymentResponseDetails(pr)
 	_, err = s.entClient.PaymentOrder.UpdateOneID(order.ID).

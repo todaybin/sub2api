@@ -61,3 +61,18 @@ func TestPlatformDialBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestDelegatedPersonalService(t *testing.T) {
+	g := delegatedGrant{Client: "client", External: "workmesh:test:personal:workmesh:user:7", Audience: "sub2api", Scope: personalCheckoutScope}
+	if !g.allowsAccount() || g.allows("POST") || g.allows("GET") {
+		t.Fatal("账号服务不能管理应用")
+	}
+	g.Scope = "openid profile sub2api:account:read"
+	if !g.allowsAccount() || g.Scope == personalCheckoutScope {
+		t.Fatal("旧账号权限只读")
+	}
+	g.Scope = "openid profile sub2api:applications:read sub2api:applications:write"
+	if g.allowsAccount() {
+		t.Fatal("管理令牌不可查账")
+	}
+}

@@ -17,6 +17,7 @@ type AccountPointsEntry struct {
 	MerchantID int64     `json:"merchant_id,omitempty"`
 }
 type AccountPointsReport struct {
+	Recharged string               `json:"recharged"`
 	Owner     int64                `json:"owner_id"`
 	Available string               `json:"available"`
 	Spent     string               `json:"spent"`
@@ -28,7 +29,8 @@ func (s *OpenPlatform) AccountPoints(ctx context.Context, owner, app, before, tr
 	r.Owner = owner
 	err = openPlatformOne(ctx, s.db, `SELECT (points_balance-points_reserved)::text,
  (SELECT COALESCE(SUM(-amount),0)::text FROM points_ledger WHERE user_id=$1 AND kind='usage' AND amount<0)
- FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL`, []any{owner}, &r.Available, &r.Spent)
+, (SELECT COALESCE(SUM(points),0)::text FROM personal_points_orders WHERE owner_id=$1 AND credited_at IS NOT NULL AND refunded_at IS NULL)
+ FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL`, []any{owner}, &r.Available, &r.Spent, &r.Recharged)
 	if err != nil {
 		return
 	}

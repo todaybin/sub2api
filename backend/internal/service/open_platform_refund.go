@@ -40,6 +40,9 @@ func (s *PaymentService) executeOpenPlatformRefund(ctx context.Context, p *Refun
 		if count != 1 {
 			return errOpenPlatformConflict
 		}
+		if p.Order.OrderType == personalOrderType {
+			return holdPersonalRefund(ctx, db, p)
+		}
 		var appID int64
 		var points string
 		if err := openPlatformOne(ctx, db, `UPDATE open_platform_recharge_orders SET refund_held=true,refund_query_due_at=now()+interval '2 minutes'
@@ -106,22 +109,24 @@ func (s *PaymentService) markOpenPlatformRefundPending(ctx context.Context, p *R
 
 // 持久化下次查询时间，多个实例及重启恢复均只认领到期订单。
 func (s *PaymentService) reconcileOpenPlatformRefunds(ctx context.Context) error {
-	for i := 0; i < 10; i++ {
-		var id int64
-		err := openPlatformOne(ctx, s.entClient, `WITH due AS (
-   SELECT r.order_id FROM open_platform_recharge_orders r JOIN payment_orders o ON o.id=r.order_id
+	for _, table := range []string{"personal_points_orders", "open_platform_recharge_orders"} {
+		for i := 0; i < 10; i++ {
+			var id int64
+			err := openPlatformOne(ctx, s.entClient, `WITH due AS (
+   SELECT r.order_id FROM `+table+` r JOIN payment_orders o ON o.id=r.order_id
    WHERE r.refund_held AND o.status='REFUND_PENDING' AND r.refund_query_due_at<=now()
    ORDER BY r.refund_query_due_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED
-  ) UPDATE open_platform_recharge_orders r SET refund_query_due_at=now()+interval '5 minutes'
+  ) UPDATE `+table+` r SET refund_query_due_at=now()+interval '5 minutes'
   FROM due WHERE r.order_id=due.order_id RETURNING r.order_id`, nil, &id)
-		if err == errOpenPlatformNotFound {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if _, err = s.QueryAndFinalizeRefund(ctx, id); err != nil {
-			slog.Warn("查询开放平台退款失败", "order_id", id, "error", err)
+			if err == errOpenPlatformNotFound {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if _, err = s.QueryAndFinalizeRefund(ctx, id); err != nil {
+				slog.Warn("查询开放平台退款失败", "order_id", id, "error", err)
+			}
 		}
 	}
 	return nil

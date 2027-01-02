@@ -234,7 +234,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if amt <= 0 {
 		amt = o.Amount
 	}
-	if o.OrderType == openPlatformOrderType && (amt != o.Amount || force || !deduct) {
+	if pointsOrderType(o.OrderType) && (amt != o.Amount || force || !deduct) {
 		return nil, nil, infraerrors.BadRequest("OPEN_PLATFORM_FULL_REFUND_REQUIRED", "应用积分订单仅支持原路整单退款")
 	}
 	orderCurrency := PaymentOrderCurrency(o)
@@ -250,7 +250,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 		rr = fmt.Sprintf("refund order:%d", o.ID)
 	}
 	p := &RefundPlan{OrderID: oid, Order: o, RefundAmount: amt, GatewayAmount: ga, Reason: rr, Force: force, DeductBalance: deduct, DeductionType: payment.DeductionTypeNone}
-	if deduct && o.OrderType != openPlatformOrderType {
+	if deduct && !pointsOrderType(o.OrderType) {
 		if er := s.prepDeduct(ctx, o, p, force); er != nil {
 			return nil, er, nil
 		}
@@ -308,7 +308,7 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
-	if p.Order.OrderType == openPlatformOrderType {
+	if pointsOrderType(p.Order.OrderType) {
 		return s.executeOpenPlatformRefund(ctx, p)
 	}
 	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
@@ -481,7 +481,7 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 		}
 	}
 	if err := validateRefundProviderResponse(resp); err != nil {
-		if o.OrderType == openPlatformOrderType && (resp == nil || strings.TrimSpace(resp.Status) != payment.ProviderStatusFailed) {
+		if pointsOrderType(o.OrderType) && (resp == nil || strings.TrimSpace(resp.Status) != payment.ProviderStatusFailed) {
 			return nil, err
 		}
 		return s.finalizeRefundFailed(ctx, plan, err)
@@ -640,7 +640,11 @@ func (s *PaymentService) finalizeRefundFailedTx(ctx context.Context, p *RefundPl
 		return nil, infraerrors.Conflict("CONFLICT", "order status changed")
 	}
 
-	if p.Order.OrderType == openPlatformOrderType {
+	if p.Order.OrderType == personalOrderType {
+		if err := finishPersonalRefund(txCtx, tx.Client(), p.OrderID, false); err != nil {
+			return nil, err
+		}
+	} else if p.Order.OrderType == openPlatformOrderType {
 		if err := finishOpenPlatformRefund(txCtx, tx.Client(), p.OrderID, false); err != nil {
 			return nil, err
 		}
@@ -800,7 +804,11 @@ func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Clien
 	if err != nil {
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
-	if p.Order.OrderType == openPlatformOrderType {
+	if p.Order.OrderType == personalOrderType {
+		if err := finishPersonalRefund(ctx, client, p.OrderID, true); err != nil {
+			return nil, err
+		}
+	} else if p.Order.OrderType == openPlatformOrderType {
 		if err := finishOpenPlatformRefund(ctx, client, p.OrderID, true); err != nil {
 			return nil, err
 		}

@@ -84,6 +84,7 @@ type CreateOrderRequest struct {
 	PlanID            int64
 	Locale            string
 	OpenPlatformOrder *openPlatformOrderSnapshot
+	personal          *personalSnapshot
 }
 
 type CreateOrderResponse struct {

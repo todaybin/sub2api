@@ -1,5 +1,14 @@
 # 套餐、支付二维码与到账
 
+## 授权账号个人积分
+
+店铺助手经本人确认账号服务后，由店铺后端使用独立账号令牌请求以下接口。前缀为 `/api/v1/open-platform/oauth2/account`。管理令牌、模型密钥和会员身份均不能代替账号令牌。旧只读授权需要本人补确认充值权限。
+
+- `GET /`（前缀本身，无尾斜杠）返回本人可用积分、实际消费、个人充值合计、个人订单、订阅和在售积分套餐。订单以 order_before 翻页，套餐以 package_offset 翻页，每页最多 100 个。
+- `POST /orders` 只接受 package_id、payment_method（wxpay 或 alipay）、request_no（16 至 64 位唯一请求号）、expected_price、expected_points。价格与积分使用目录原始字符串，同一次重试沿用原请求号。服务按令牌身份入账，不接受会员、应用或其他受益账号。
+- `GET /orders/:id` 查询本人订单。只将待支付订单的 qr_code 绘制为二维码。付款后轮询至 COMPLETED 再刷新余额。没有有效二维码时请核验订单，禁止拼接跳转地址。
+- `POST /orders/:id/verify` 主动向渠道核验。通知和核验共用一次入账。整单退款先冻结可用个人积分，成功扣回，失败释放。
+
 ## 指定会员子钱包
 
 使用 `merchant` 应用为第三方专用账号充值时，后端在创建订单时额外提交 `auto_allocate: true`、`merchant_id` 和原 `external_user_id`。应用密钥须同时具有 `recharge` 和 `points:transfer` 权限。建议同时传入套餐接口原样返回的字符串 `expected_price` 和 `expected_points`，下单时再次核对价格和积分。商户单号与收款目标不可变。将响应的站内 `checkout_url` 置于 AI 站域名下，由会员在 AI 站收银台支付。

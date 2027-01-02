@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -274,10 +275,53 @@ func (h *GatewayHandler) smartApplicationModels(ctx context.Context, key *servic
 }
 
 func (g delegatedGrant) allowsAccount() bool {
-	return g.Audience == "sub2api" && g.Client != "" && service.IsPortalPersonalAccount(g.External) && g.Scope == "openid profile sub2api:account:read"
+	return g.Audience == "sub2api" && g.Client != "" && service.IsPortalPersonalAccount(g.External) && (g.Scope == "openid profile sub2api:account:read" || g.Scope == personalCheckoutScope)
 }
 
-// 套餐仅返回官方在售目录，创建订单、确认和付款都在收银台完成。
+const personalCheckoutScope = "openid profile sub2api:account:read sub2api:account:recharge"
+
+// 只接受独立账号服务授权，不能通过请求指定充值目标。
+func (h *PaymentHandler) delegatedRecharge(c *gin.Context) {
+	g, ok := delegatedIdentity(c, true)
+	if !ok {
+		return
+	}
+	if g.Scope != personalCheckoutScope {
+		response.Error(c, 403, "请重新确认账号服务")
+		return
+	}
+	ctx := c.Request.Context()
+	owner, err := h.paymentService.OpenPlatform().PlatformOwner(ctx, g.External)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	var result any
+	if c.Param("id") != "" {
+		id, e := strconv.ParseInt(c.Param("id"), 10, 64)
+		if e != nil || id <= 0 {
+			response.Error(c, 400, "无效的订单编号")
+			return
+		}
+		result, err = h.paymentService.PersonalStatus(ctx, owner, id, c.Request.Method == http.MethodPost)
+	} else {
+		var in service.PersonalCheckout
+		dec := json.NewDecoder(io.LimitReader(c.Request.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+			response.Error(c, 400, "无效的充值请求")
+			return
+		}
+		result, err = h.paymentService.CreatePersonalCheckout(ctx, owner, in, c.ClientIP())
+	}
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, result)
+}
+
 func (h *PaymentHandler) delegatedAccount(c *gin.Context) {
 	g, ok := delegatedIdentity(c, true)
 	if !ok {
@@ -307,10 +351,28 @@ func (h *PaymentHandler) delegatedAccount(c *gin.Context) {
 			items = append(items, gin.H{"id": p.ID, "name": p.Name, "group_id": p.GroupID, "price": p.Price, "currency": p.Currency})
 		}
 	}
-	packs, err := platform.Packages(ctx, false, 0)
+	offset := int(min(100000, openPlatformCursor(c, "package_offset")))
+	packs, err := platform.Packages(ctx, false, offset)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, gin.H{"account": report, "plans": items, "packages": packs})
+	orders, err := platform.PersonalHistory(ctx, owner, openPlatformCursor(c, "order_before"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	methods := []string{}
+	if g.Scope == personalCheckoutScope {
+		available, e := h.paymentService.OpenPlatformPaymentMethods(ctx, openPlatformCursor(c, "package_id"))
+		if e == nil {
+			for _, m := range available {
+				if m.Method == "wxpay" || m.Method == "alipay" {
+					methods = append(methods, m.Method)
+				}
+			}
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, gin.H{"account": report, "plans": items, "packages": packs, "package_offset": offset, "orders": orders, "methods": methods, "can_recharge": g.Scope == personalCheckoutScope})
 }

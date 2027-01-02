@@ -231,6 +231,8 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
 		return fmt.Errorf("get order: %w", err)
 	}
 	switch o.OrderType {
+	case personalOrderType:
+		return s.fulfillPersonal(ctx, oid)
 	case openPlatformOrderType:
 		return s.fulfillOpenPlatformRecharge(ctx, oid)
 	case payment.OrderTypeSubscription:
@@ -245,7 +247,7 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
 }
 
 func isSupportedPaymentOrderType(orderType string) bool {
-	return orderType == payment.OrderTypeBalance || orderType == payment.OrderTypeSubscription || orderType == openPlatformOrderType
+	return orderType == payment.OrderTypeBalance || orderType == payment.OrderTypeSubscription || pointsOrderType(orderType)
 }
 
 func (s *PaymentService) rejectUnsupportedOrderType(ctx context.Context, o *dbent.PaymentOrder) {
