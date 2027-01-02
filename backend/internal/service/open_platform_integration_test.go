@@ -630,15 +630,16 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 				require.NoError(t, e)
 			}
 			var succeeded atomic.Bool
-			var refunds atomic.Int32
+			var refunds, refundCents atomic.Int32
+			refundCents.Store(1000)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if r.Method == http.MethodPost && r.URL.Path == "/v1/refunds" {
 					refunds.Add(1)
 					require.NoError(t, r.ParseForm())
 					require.Equal(t, "pi_open_platform", r.Form.Get("payment_intent"))
-					require.Equal(t, "1000", r.Form.Get("amount"))
-					fmt.Fprint(w, `{"id":"re_open_platform","object":"refund","status":"pending","amount":1000,"currency":"cny"}`)
+					require.Equal(t, fmt.Sprint(refundCents.Load()), r.Form.Get("amount"))
+					fmt.Fprintf(w, `{"id":"re_open_platform","object":"refund","status":"pending","amount":%d,"currency":"cny"}`, refundCents.Load())
 					return
 				}
 				if r.Method == http.MethodGet && r.URL.Path == "/v1/refunds/re_open_platform" {
@@ -646,7 +647,7 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 					if succeeded.Load() {
 						status = "succeeded"
 					}
-					fmt.Fprintf(w, `{"id":"re_open_platform","object":"refund","status":%q,"amount":1000,"currency":"cny"}`, status)
+					fmt.Fprintf(w, `{"id":"re_open_platform","object":"refund","status":%q,"amount":%d,"currency":"cny"}`, status, refundCents.Load())
 					return
 				}
 				t.Errorf("意外支付请求 %s %s", r.Method, r.URL.Path)
@@ -736,19 +737,19 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 				before, e := hub.AccountPoints(ctx, owner.ID, 0, 0, 0)
 				require.NoError(t, e)
 				personal, e := client.PaymentOrder.Create().SetUserID(owner.ID).SetUserEmail(owner.Email).SetUserName("个人积分").
-					SetAmount(10).SetPayAmount(10).SetRechargeCode("personal-001").SetOutTradeNo("personal-001").
+					SetAmount(30).SetPayAmount(30).SetRechargeCode("personal-001").SetOutTradeNo("personal-001").
 					SetPaymentType("wxpay").SetPaymentTradeNo("pi_open_platform").SetOrderType("personal_points").
 					SetStatus(service.OrderStatusPaid).SetPaidAt(time.Now()).SetExpiresAt(time.Now().Add(time.Hour)).
 					SetClientIP("127.0.0.1").SetSrcHost("example.com").SetProviderInstanceID(fmt.Sprint(inst.ID)).Save(ctx)
 				require.NoError(t, e)
-				_, e = db.ExecContext(ctx, `INSERT INTO personal_points_orders(order_id,owner_id,request_no,package_id,package_name,points) VALUES($1,$2,'personal-order-001',$3,$4,100)`, personal.ID, owner.ID, pkg.ID, pkg.Name)
+				_, e = db.ExecContext(ctx, `INSERT INTO personal_points_orders(order_id,owner_id,request_no,package_id,package_name,points,quantity) VALUES($1,$2,'personal-order-001',$3,$4,300,3)`, personal.ID, owner.ID, pkg.ID, pkg.Name)
 				require.NoError(t, e)
 				require.NoError(t, pay.RetryFulfillment(ctx, personal.ID))
 				require.Error(t, pay.RetryFulfillment(ctx, personal.ID))
 				report, e := hub.AccountPoints(ctx, owner.ID, 0, 0, 0)
 				require.NoError(t, e)
-				require.Equal(t, "100", decimal.RequireFromString(report.Recharged).String())
-				require.Equal(t, "100", decimal.RequireFromString(report.Available).Sub(decimal.RequireFromString(before.Available)).String())
+				require.Equal(t, "300", decimal.RequireFromString(report.Recharged).String())
+				require.Equal(t, "300", decimal.RequireFromString(report.Available).Sub(decimal.RequireFromString(before.Available)).String())
 				_, e = pay.PersonalStatus(ctx, owner.ID+1, personal.ID, true)
 				require.Error(t, e)
 				history, e := hub.PersonalHistory(ctx, owner.ID, 0)
@@ -756,13 +757,18 @@ func TestOpenPlatformPostgresTransactions(t *testing.T) {
 				require.Len(t, history, 1)
 				require.Equal(t, personal.ID, history[0].ID)
 				require.Empty(t, history[0].QR)
-				replay, e := pay.CreatePersonalCheckout(ctx, owner.ID, service.PersonalCheckout{PackageID: pkg.ID, Number: "personal-order-001", Price: "10.00", Points: "100.00000000", Method: "wxpay"}, "127.0.0.1")
+				require.EqualValues(t, 3, history[0].Quantity)
+				quantity := int64(3)
+				replay, e := pay.CreatePersonalCheckout(ctx, owner.ID, service.PersonalCheckout{Quantity: &quantity, PackageID: pkg.ID, Number: "personal-order-001", Price: "10.00", Points: "100.00000000", Method: "wxpay"}, "127.0.0.1")
 				require.NoError(t, e)
 				require.Equal(t, personal.ID, replay.ID)
-				_, e = pay.CreatePersonalCheckout(ctx, owner.ID, service.PersonalCheckout{PackageID: pkg.ID, Number: "personal-order-001", Price: "0.01", Points: "100.00000000", Method: "wxpay"}, "127.0.0.1")
+				_, e = pay.CreatePersonalCheckout(ctx, owner.ID, service.PersonalCheckout{PackageID: pkg.ID, Number: "personal-order-001", Price: "30.00", Points: "300.00000000", Method: "wxpay"}, "127.0.0.1")
+				require.Error(t, e)
+				_, e = pay.CreatePersonalCheckout(ctx, owner.ID, service.PersonalCheckout{Quantity: &quantity, PackageID: pkg.ID, Number: "personal-order-001", Price: "0.01", Points: "100.00000000", Method: "wxpay"}, "127.0.0.1")
 				require.Error(t, e)
 				_, e = client.PaymentOrder.UpdateOneID(personal.ID).SetPaymentType("stripe").Save(ctx)
 				require.NoError(t, e)
+				refundCents.Store(3000)
 				plan, early, e := pay.PrepareRefund(ctx, personal.ID, 0, "个人积分退款", false, true)
 				require.NoError(t, e)
 				require.Nil(t, early)

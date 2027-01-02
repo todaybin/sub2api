@@ -285,7 +285,7 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		if err := openPlatformOne(ctx, tx.Client(), `SELECT id FROM open_platform_recharge_packages WHERE id=$1 AND enabled AND name=$2 AND price=$3::numeric AND currency=$4 AND points=$5::numeric FOR SHARE`, []any{snap.pkg.ID, snap.pkg.Name, snap.pkg.Price, snap.pkg.Currency, snap.pkg.Points}, &locked); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Client().ExecContext(ctx, `INSERT INTO personal_points_orders(order_id,owner_id,request_no,package_id,package_name,points) VALUES($1,$2,$3,$4,$5,$6::numeric)`, order.ID, req.UserID, snap.number, locked, snap.pkg.Name, snap.pkg.Points); err != nil {
+		if _, err := tx.Client().ExecContext(ctx, `INSERT INTO personal_points_orders(order_id,owner_id,request_no,package_id,package_name,points,quantity) VALUES($1,$2,$3,$4,$5,$6::numeric,$7)`, order.ID, req.UserID, snap.number, locked, snap.pkg.Name, snap.totalPoints, snap.quantity); err != nil {
 			return nil, err
 		}
 	}

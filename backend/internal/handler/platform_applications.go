@@ -364,7 +364,12 @@ func (h *PaymentHandler) delegatedAccount(c *gin.Context) {
 	}
 	methods := []string{}
 	if g.Scope == personalCheckoutScope {
-		available, e := h.paymentService.OpenPlatformPaymentMethods(ctx, openPlatformCursor(c, "package_id"))
+		quantity, e := strconv.ParseInt(c.DefaultQuery("quantity", "1"), 10, 64)
+		if e != nil || quantity < 1 || quantity > 99 {
+			response.Error(c, 400, "购买份数应为 1 至 99 的整数")
+			return
+		}
+		available, e := h.paymentService.PersonalPaymentMethods(ctx, openPlatformCursor(c, "package_id"), quantity)
 		if e == nil {
 			for _, m := range available {
 				if m.Method == "wxpay" || m.Method == "alipay" {

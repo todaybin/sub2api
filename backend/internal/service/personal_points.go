@@ -7,7 +7,7 @@ import (
 	"errors"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
-	"strconv"
+	"github.com/shopspring/decimal"
 	"time"
 )
 
@@ -16,10 +16,13 @@ const personalOrderType = "personal_points"
 func pointsOrderType(t string) bool { return t == openPlatformOrderType || t == personalOrderType }
 
 type personalSnapshot struct {
-	pkg    OpenPlatformPackage
-	number string
+	pkg         OpenPlatformPackage
+	number      string
+	quantity    int64
+	totalPoints string
 }
 type PersonalCheckout struct {
+	Quantity  *int64 `json:"quantity,omitempty"`
 	PackageID int64  `json:"package_id"`
 	Number    string `json:"request_no"`
 	Price     string `json:"expected_price"`
@@ -27,6 +30,7 @@ type PersonalCheckout struct {
 	Method    string `json:"payment_method"`
 }
 type PersonalOrder struct {
+	Quantity  int64     `json:"quantity"`
 	ID        int64     `json:"id"`
 	Number    string    `json:"order_no"`
 	PackageID int64     `json:"package_id"`
@@ -41,13 +45,13 @@ type PersonalOrder struct {
 	QR        string    `json:"qr_code,omitempty"`
 }
 
-const personalFields = `SELECT o.id,o.out_trade_no,r.package_id,r.package_name,o.pay_amount::numeric(20,2)::text,r.points::text,o.payment_type,o.status,'AI 助手',o.created_at,o.expires_at,
+const personalFields = `SELECT r.quantity,o.id,o.out_trade_no,r.package_id,r.package_name,o.pay_amount::numeric(20,2)::text,r.points::text,o.payment_type,o.status,'AI 助手',o.created_at,o.expires_at,
  CASE WHEN o.id=$2::bigint AND o.status='PENDING' AND o.expires_at>now() THEN COALESCE(o.qr_code,'') ELSE '' END
  FROM personal_points_orders r JOIN payment_orders o ON o.id=r.order_id AND o.user_id=r.owner_id
  WHERE r.owner_id=$1 AND o.order_type='personal_points'`
 
 func (p *PersonalOrder) scan() []any {
-	return []any{&p.ID, &p.Number, &p.PackageID, &p.Package, &p.Price, &p.Points, &p.Method, &p.Status, &p.Source, &p.Created, &p.Expires, &p.QR}
+	return []any{&p.Quantity, &p.ID, &p.Number, &p.PackageID, &p.Package, &p.Price, &p.Points, &p.Method, &p.Status, &p.Source, &p.Created, &p.Expires, &p.QR}
 }
 func (s *OpenPlatform) PersonalHistory(ctx context.Context, owner, before int64) ([]PersonalOrder, error) {
 	return openPlatformList(ctx, s.db, personalFields+` AND ($2=0 OR o.id<$2) ORDER BY o.id DESC LIMIT 21`, []any{owner, before}, func(rows *sql.Rows, p *PersonalOrder) error { return rows.Scan(p.scan()...) })
@@ -64,15 +68,51 @@ func (s *PaymentService) PersonalStatus(ctx context.Context, owner, id int64, ve
 	}
 	return
 }
+
+// 按套餐单价计算整单，保留到分和八位积分。支付服务最终接收的金额必须能精确还原到分。
+func personalTotals(price, points string, quantity int64) (string, string, error) {
+	if quantity < 1 || quantity > 99 {
+		return "", "", errOpenPlatformInvalid
+	}
+	unit, err := openPlatformPositive(price, 2)
+	if err != nil {
+		return "", "", err
+	}
+	credit, err := openPlatformPositive(points, 8)
+	if err != nil {
+		return "", "", err
+	}
+	count := decimal.NewFromInt(quantity)
+	total, grant := unit.Mul(count), credit.Mul(count)
+	if grant.GreaterThanOrEqual(decimal.New(1, 12)) || !decimal.NewFromFloat(total.InexactFloat64()).Equal(total) {
+		return "", "", errOpenPlatformInvalid
+	}
+	return total.StringFixed(2), grant.StringFixed(8), nil
+}
+
 func (s *PaymentService) CreatePersonalCheckout(ctx context.Context, owner int64, in PersonalCheckout, ip string) (p PersonalOrder, err error) {
 	if owner <= 0 || in.PackageID <= 0 || len(in.Number) < 16 || len(in.Number) > 64 || !openPlatformNumber.MatchString(in.Number) || (in.Method != payment.TypeWxpay && in.Method != payment.TypeAlipay) {
 		return p, errOpenPlatformInvalid
 	}
+	quantity := int64(1)
+	if in.Quantity != nil {
+		quantity = *in.Quantity
+	}
+	total, points, err := personalTotals(in.Price, in.Points, quantity)
+	if err != nil {
+		return p, err
+	}
 	existing := func() (PersonalOrder, error) {
 		var id int64
-		e := openPlatformOne(ctx, s.entClient, `SELECT r.order_id FROM personal_points_orders r JOIN payment_orders o ON o.id=r.order_id WHERE owner_id=$1 AND request_no=$2 AND r.package_id=$3 AND o.payment_type=$4 AND o.pay_amount::numeric(20,2)::text=$5 AND r.points::text=$6`, []any{owner, in.Number, in.PackageID, in.Method, in.Price, in.Points}, &id)
+		var same bool
+		e := openPlatformOne(ctx, s.entClient, `SELECT r.order_id, r.package_id=$3 AND o.payment_type=$4 AND o.pay_amount::numeric(20,2)::text=$5 AND r.points::text=$6 AND r.quantity=$7
+ FROM personal_points_orders r JOIN payment_orders o ON o.id=r.order_id AND o.user_id=r.owner_id
+ WHERE r.owner_id=$1 AND r.request_no=$2`, []any{owner, in.Number, in.PackageID, in.Method, total, points, quantity}, &id, &same)
 		if e != nil {
 			return PersonalOrder{}, e
+		}
+		if !same {
+			return PersonalOrder{}, errOpenPlatformConflict
 		}
 		return s.PersonalStatus(ctx, owner, id, false)
 	}
@@ -86,11 +126,11 @@ func (s *PaymentService) CreatePersonalCheckout(ctx context.Context, owner int64
 	if !pkg.Enabled || pkg.Currency != "CNY" || in.Price != pkg.Price || in.Points != pkg.Points {
 		return p, errOpenPlatformConflict
 	}
-	amount, err := strconv.ParseFloat(pkg.Price, 64)
+	amount, err := decimal.NewFromString(total)
 	if err != nil {
 		return p, err
 	}
-	resp, err := s.CreateOrder(ctx, CreateOrderRequest{UserID: owner, OrderType: personalOrderType, PaymentType: in.Method, Amount: amount, ClientIP: ip, personal: &personalSnapshot{pkg, in.Number}})
+	resp, err := s.CreateOrder(ctx, CreateOrderRequest{UserID: owner, OrderType: personalOrderType, PaymentType: in.Method, Amount: amount.InexactFloat64(), ClientIP: ip, personal: &personalSnapshot{pkg: pkg, number: in.Number, quantity: quantity, totalPoints: points}})
 	if err != nil {
 		if prior, e := existing(); e == nil && prior.Status != OrderStatusFailed {
 			return prior, nil

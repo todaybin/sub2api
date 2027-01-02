@@ -175,6 +175,14 @@ type OpenPlatformPaymentMethod struct {
 }
 
 func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context, packageID int64) ([]OpenPlatformPaymentMethod, error) {
+	return s.platformPaymentMethods(ctx, packageID, 1, false)
+}
+
+func (s *PaymentService) PersonalPaymentMethods(ctx context.Context, packageID, quantity int64) ([]OpenPlatformPaymentMethod, error) {
+	return s.platformPaymentMethods(ctx, packageID, quantity, true)
+}
+
+func (s *PaymentService) platformPaymentMethods(ctx context.Context, packageID, quantity int64, personal bool) ([]OpenPlatformPaymentMethod, error) {
 	cfg, err := s.configService.GetPaymentConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -192,7 +200,14 @@ func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context, package
 		if !pkg.Enabled || pkg.Currency != payment.DefaultPaymentCurrency {
 			return nil, errOpenPlatformNotFound
 		}
-		amount, err = strconv.ParseFloat(pkg.Price, 64)
+		price := pkg.Price
+		if personal {
+			price, _, err = personalTotals(pkg.Price, pkg.Points, quantity)
+			if err != nil {
+				return nil, err
+			}
+		}
+		amount, err = strconv.ParseFloat(price, 64)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +229,7 @@ func (s *PaymentService) OpenPlatformPaymentMethods(ctx context.Context, package
 				continue
 			}
 			selection, err := s.loadBalancer.SelectInstance(payment.WithStrictAmountSelection(ctx), "", method, payment.StrategyLeastAmount, amount)
-			if err != nil || selection == nil || paymentProviderConfigCurrency(selection.ProviderKey, selection.Config) != info.Currency {
+			if err != nil || selection == nil || paymentProviderConfigCurrency(selection.ProviderKey, selection.Config) != info.Currency || (personal && (strings.EqualFold(selection.PaymentMode, "redirect") || (selection.ProviderKey != payment.TypeAlipay && selection.ProviderKey != payment.TypeWxpay))) {
 				continue
 			}
 		}

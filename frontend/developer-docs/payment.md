@@ -4,9 +4,9 @@
 
 店铺助手经本人确认账号服务后，由店铺后端使用独立账号令牌请求以下接口。前缀为 `/api/v1/open-platform/oauth2/account`。管理令牌、模型密钥和会员身份均不能代替账号令牌。旧只读授权需要本人补确认充值权限。
 
-- `GET /`（前缀本身，无尾斜杠）返回本人可用积分、实际消费、个人充值合计、个人订单、订阅和在售积分套餐。订单以 order_before 翻页，套餐以 package_offset 翻页，每页最多 100 个。
-- `POST /orders` 只接受 package_id、payment_method（wxpay 或 alipay）、request_no（16 至 64 位唯一请求号）、expected_price、expected_points。价格与积分使用目录原始字符串，同一次重试沿用原请求号。服务按令牌身份入账，不接受会员、应用或其他受益账号。
-- `GET /orders/:id` 查询本人订单。只将待支付订单的 qr_code 绘制为二维码。付款后轮询至 COMPLETED 再刷新余额。没有有效二维码时请核验订单，禁止拼接跳转地址。
+- `GET /`（前缀本身，无尾斜杠）返回本人可用积分、实际消费、个人充值合计、个人订单、订阅和在售积分套餐。订单以 order_before 翻页，套餐以 package_offset 翻页，每页最多 100 个。传入 package_id 和 quantity 可按整单金额查询可用扫码渠道。
+- `POST /orders` 只接受 package_id、payment_method（wxpay 或 alipay）、request_no（16 至 64 位唯一请求号）、expected_price、expected_points 和 quantity。可选 quantity 为 1 到 99 的整数，省略时按一份处理。价格与积分使用目录中的单份原始字符串，同一次重试沿用原请求号。服务按令牌身份入账，不接受会员、应用或其他受益账号。
+- `GET /orders/:id` 查询本人订单。quantity 为购买份数，price 和 points 为整单金额和到账总积分。多份共用一个订单和一个付款码。只将待支付订单的 qr_code 绘制为二维码。付款后轮询至 COMPLETED 再刷新余额。没有有效二维码时请核验订单，禁止拼接跳转地址。
 - `POST /orders/:id/verify` 主动向渠道核验。通知和核验共用一次入账。整单退款先冻结可用个人积分，成功扣回，失败释放。
 
 ## 指定会员子钱包
